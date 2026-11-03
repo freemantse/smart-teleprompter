@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Smart Teleprompter uses the front camera so you can film yourself while you read.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Smart Teleprompter uses the microphone so the take has audio.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Smart Teleprompter finds the other device on your local network so the iPad can control recording on the iPhone.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Smart Teleprompter uses Bluetooth to reach the iPad when Wi-Fi is unavailable.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_smartprompt._tcp</string>
+		<string>_smartprompt._udp</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+</dict>
+</plist>

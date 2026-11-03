@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Smart Teleprompter finds the other device on your local network so the iPad can control recording on the iPhone.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Smart Teleprompter uses Bluetooth to reach the iPhone when Wi-Fi is unavailable.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_smartprompt._tcp</string>
+		<string>_smartprompt._udp</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>
