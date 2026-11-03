@@ -42,7 +42,7 @@ public enum SessionPhase: Equatable, Sendable, CaseIterable {
     }
 }
 
-public enum SessionCommand: String, Equatable, Hashable, Sendable, CaseIterable {
+public enum SessionCommand: String, Codable, Equatable, Hashable, Sendable, CaseIterable {
     case start
     case pause
     case resume
