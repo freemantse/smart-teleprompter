@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Smart Teleprompter finds the other device on your local network so the iPad can control recording on the iPhone.</string>
+	<string>Smart Teleprompter finds the other device on the local network so Start, Pause, Resume, and Stop stay in sync.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Smart Teleprompter uses Bluetooth to reach the iPhone when Wi-Fi is unavailable.</string>
+	<string>Smart Teleprompter uses Bluetooth to reach the other device when Wi-Fi is unavailable.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_smartprompt._tcp</string>

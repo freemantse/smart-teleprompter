@@ -1,6 +1,6 @@
 # Smart Teleprompter — PLAN
 
-Status: DRAFT — discussed with Freeman 2026-11-03; NOT locked. No implementation until Freeman locks this file.
+Status: LOCKED. Freeman locked this plan in chat on 2026-11-03.
 
 ## Product
 

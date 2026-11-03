@@ -1,28 +1,56 @@
 import AVFoundation
 import SwiftUI
+import TeleprompterCore
+import UIKit
 
-struct CameraPreview: UIViewRepresentable {
+struct PhoneScreen: View {
+    @StateObject private var model = PhoneModel()
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            CameraPreview(session: model.capture.session)
+                .ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.peerName.map { "Connected to \($0)" } ?? "Not connected")
+                        .font(.headline)
+                    Text(model.status)
+                    Text(model.phase.label)
+                        .font(.subheadline)
+                }
+                .padding(12)
+                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                Spacer()
+                TransportBar(phase: model.phase, connected: model.peerName != nil, send: model.send)
+                    .padding(12)
+                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+            }
+            .padding(16)
+            .foregroundStyle(.white)
+        }
+        .preferredColorScheme(.dark)
+        .task {
+            await model.prepare()
+        }
+    }
+}
+
+private struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
 
-    func makeUIView(context: Context) -> PreviewView {
-        let view = PreviewView()
+    func makeUIView(context: Context) -> PreviewHost {
+        let view = PreviewHost()
         view.previewLayer.session = session
         view.previewLayer.videoGravity = .resizeAspectFill
         return view
     }
 
-    func updateUIView(_ uiView: PreviewView, context: Context) {
-        uiView.previewLayer.session = session
-        if let connection = uiView.previewLayer.connection, connection.isVideoMirroringSupported {
-            connection.isVideoMirrored = true
-        }
-    }
+    func updateUIView(_ uiView: PreviewHost, context: Context) {}
 }
 
-final class PreviewView: UIView {
-    override class var layerClass: AnyClass {
-        AVCaptureVideoPreviewLayer.self
-    }
+private final class PreviewHost: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
 
     var previewLayer: AVCaptureVideoPreviewLayer {
         layer as! AVCaptureVideoPreviewLayer
@@ -30,74 +58,86 @@ final class PreviewView: UIView {
 }
 
 @MainActor
-@Observable
-final class PhoneController {
-    var status = "Waiting for iPad"
-    var showPreview = false
-    let capture = CaptureSession()
-    private var link: PadLink?
+final class PhoneModel: ObservableObject {
+    @Published private(set) var phase = SessionPhase.idle
+    @Published private(set) var peerName: String?
+    @Published private(set) var status = "Starting the camera."
+    let capture = Capture()
+    private let link: PeerLink
 
-    func start() async {
-        guard link == nil else {
-            return
-        }
-        let link = PadLink(capture: capture)
-        link.onStatus = { [weak self] text in
-            self?.status = text
-        }
-        do {
-            try await capture.prepare()
-            link.cameraReady = true
-            showPreview = true
-            status = "Waiting for iPad"
-        } catch {
-            link.cameraReady = false
-            showPreview = false
-            switch error {
-            case CaptureError.permissionDenied:
-                link.cameraProblem = "Camera and microphone access is off."
-            case CaptureError.missingCamera:
-                link.cameraProblem = "This iPhone has no front camera. The simulator often has none."
-            default:
-                link.cameraProblem = "The iPhone could not record."
+    init() {
+        let link = PeerLink(displayName: UIDevice.current.name)
+        self.link = link
+        capture.bind(
+            status: { @Sendable [weak self] text in
+                Task { @MainActor in
+                    self?.status = text
+                }
+            },
+            failed: { @Sendable [weak self] in
+                Task { @MainActor in
+                    self?.failTake()
+                }
             }
-            status = link.cameraProblem
+        )
+        link.onCommand { @Sendable [weak self] command in
+            Task { @MainActor in
+                self?.receive(command)
+            }
+        }
+        link.onPeerName { @Sendable [weak self] name in
+            Task { @MainActor in
+                self?.peerName = name
+            }
         }
         link.start()
-        self.link = link
     }
-}
 
-struct PhoneScreen: View {
-    @State private var controller = PhoneController()
+    func failTake() {
+        let delivered = link.send(.stop)
+        if phase != .idle {
+            phase = .idle
+            capture.follow(.idle)
+        }
+        if !delivered {
+            status = "\(status) The other device did not get Stop."
+        }
+    }
 
-    var body: some View {
-        ZStack(alignment: .top) {
-            if controller.showPreview {
-                CameraPreview(session: controller.capture.session)
-                    .ignoresSafeArea()
-            } else {
-                Color.black.ignoresSafeArea()
+    func prepare() async {
+        await capture.prepare()
+    }
+
+    func send(_ command: SessionCommand) {
+        let proposed = phase.apply(command)
+        guard proposed != phase else {
+            return
+        }
+        if phase == .idle, proposed == .recording, !capture.canRecord {
+            status = capture.blockedReason
+            return
+        }
+        guard link.send(command) else {
+            status = peerName == nil ? "Not connected." : "The other device did not get \(command.title)."
+            return
+        }
+        phase = PeerDelivery.phase(phase, applying: command, delivered: true)
+        capture.follow(phase)
+    }
+
+    private func receive(_ command: SessionCommand) {
+        let next = phase.apply(command)
+        guard next != phase else {
+            return
+        }
+        if phase == .idle, next == .recording, !capture.canRecord {
+            status = capture.blockedReason
+            if !link.send(.stop) {
+                status = "\(status) The other device did not get Stop."
             }
-            Text(controller.status)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .background(.black.opacity(0.55), in: Capsule())
-                .padding(.top, 24)
+            return
         }
-        .task {
-            await controller.start()
-        }
-    }
-}
-
-@main
-struct PhoneApp: App {
-    var body: some Scene {
-        WindowGroup {
-            PhoneScreen()
-        }
+        phase = next
+        capture.follow(next)
     }
 }

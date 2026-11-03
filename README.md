@@ -1,16 +1,16 @@
 # Smart Teleprompter
 
-Build plan for review, not a finished product: [PLAN.md](PLAN.md).
+Slice 1 pairs an iPad teleprompter with an iPhone camera. Start, Pause, Resume, and Stop are on both devices. Either device can send any of the four. The placeholder script scrolls only while the take is recording, and the iPhone pauses or resumes the movie with it.
 
-The iPad shows the script. The iPhone records the video. Pause on the iPad freezes the prompt and pauses the movie. Stop writes the movie and a JSON sidecar on the iPhone.
+The locked plan is in [PLAN.md](PLAN.md).
 
-## Open the project in Xcode
+## Open the apps in Xcode
 
-1. Install Xcode that includes the iOS 18 SDK. Xcode 16 or any current Xcode from 2026 can open this project.
+1. Install Xcode that includes the iOS 18 SDK.
 2. Open `SmartTeleprompter.xcodeproj`.
 3. Wait until Xcode resolves the local package `TeleprompterCore`.
-4. Choose the `SmartTeleprompterPad` scheme for the teleprompter. Choose `SmartTeleprompterPhone` for the camera.
-5. To run on a device, select your signing team on that target. The bundle ids are `app.smartteleprompter.ipad` and `app.smartteleprompter.iphone`.
+4. Choose the `SmartTeleprompterPad` scheme for the teleprompter. Choose the `SmartTeleprompterPhone` scheme for the camera.
+5. Select your signing team on the target you run. The bundle ids are `app.smartteleprompter.ipad` and `app.smartteleprompter.iphone`.
 
 The iPad target allows portrait and both landscapes. The iPhone target stays portrait.
 
@@ -18,37 +18,44 @@ The iPad target allows portrait and both landscapes. The iPhone target stays por
 
 1. Run `SmartTeleprompterPhone` on an iPhone. Allow the camera, the microphone, and the local network.
 2. Run `SmartTeleprompterPad` on an iPad. Allow the local network.
-3. Keep both devices on the same network, or within Bluetooth range. The iPad shows the iPhone name when they find each other. This slice connects to the first iPhone it finds.
-4. Paste a script, or tap Load text and choose a UTF-8 file.
-5. Tap Record. The iPhone status changes to Recording. Drag the script on the iPad to move it.
-6. Tap Pause. The script stops moving, and the iPhone pauses the movie. Dragging does nothing while the recording is paused.
-7. Tap Resume, then Stop.
+3. Keep both devices on the same Wi-Fi network. Bluetooth can also reach the other device. The apps discover each other as the Bonjour service `smartprompt`.
+4. Wait until each screen shows the other device's name. Start, Pause, Resume, and Stop stay disabled until that name appears. A device with no peer does not start a take.
+5. Tap Start on either device. The placeholder script scrolls on the iPad, and the iPhone starts a movie.
+6. Tap Pause on either device. The script stops moving, and the iPhone pauses the movie.
+7. Tap Resume on either device. Both continue.
+8. Tap Stop on either device. The script returns to the top, and the iPhone finishes the movie.
 
-## Where the files land
+If the iPhone has no camera, or camera access is off, Start does not leave the take running. The iPhone shows why.
 
-The iPhone saves the take in its Documents directory.
+Both devices invite each other. The link keeps a single peer.
 
-- `Takes/<take-id>.mov`
-- `Takes/<take-id>.json`
+## Where the movie lands
 
-`<take-id>` is the UUID for that take. The JSON fields are `takeId`, `mediaPath`, `script`, and `events`. Each event has `kind` and `tMediaSec`. The kinds are `session_start`, `pause`, `resume`, and `session_end`. `tMediaSec` is seconds on the movie file. A pause and the following resume share one time, because the paused stretch is not in the file. `mediaPath` is `Takes/<take-id>.mov`.
+On Stop, the iPhone writes `Takes/<id>.mov` in its Documents directory. `<id>` is a new UUID for that file. This slice does not write a JSON sidecar.
 
-To copy the files off the phone, open Window > Devices and Simulators, select the iPhone, and download the app container.
+To copy the movie off the phone, open Window > Devices and Simulators, select the iPhone, and download the app container.
 
 ## Simulator
 
-The iOS Simulator usually has no camera. The iPhone app then stays on "This iPhone has no front camera. The simulator often has none." Record on the iPad stays disabled. Multipeer between two simulators is unreliable. Use a physical iPad and a physical iPhone for a real take.
+The iOS Simulator usually has no camera. The iPhone then shows "This iPhone has no front camera. The simulator often has none." Multipeer between two simulators is unreliable. Use a physical iPad and a physical iPhone for a real take.
 
-You can still launch both apps in simulators to check the script editor and the waiting states.
+## What Linux ran
 
-## What was verified without a Mac
+On 2026-11-03, Swift 6.2.4 ran this command from the repo root and it exited 0:
 
-On Linux, with Swift 6.4.2, `swift test` in `TeleprompterCore` passed. Those tests cover the pause lock, the sidecar JSON, and the messages the iPad sends to the iPhone. They do not open a camera and they do not join a network.
+```
+swift test --package-path TeleprompterCore
+```
+
+8 tests passed and 0 failed. The tests cover the phase changes for Start, Pause, Resume, and Stop, when the prompt is allowed to move, the button titles, the command JSON, and that a send with no connected peer does not advance the phase. They do not open a camera and they do not join a network.
 
 ## What still needs a Mac and two devices
 
-- Both targets build in Xcode.
-- Pause on the iPad pauses the file on the iPhone, and the prompt does not move during that pause.
-- After Stop, the movie and the sidecar sit next to each other, and each `tMediaSec` matches the movie timeline.
+- Both schemes build in Xcode.
+- A command from either device changes the prompt and the movie together.
+- After Stop, `Takes/<id>.mov` plays, and the paused stretch is not in the file.
+- Pairing still works when both devices have the same name.
 
-This slice does not include speech advance, retakes, accounts, or an App Store build.
+This slice does not include speech recognition, fuzzy follow, jump-back, a JSON sidecar, or TestFlight.
+
+A dropped link leaves each device on its last phase. The plan still leaves recovery open. The iPad shows a placeholder script, so this slice does not decide whether an empty script can start.

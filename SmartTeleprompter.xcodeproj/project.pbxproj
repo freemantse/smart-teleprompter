@@ -7,14 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A10000000000000000000031 /* SessionScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000021 /* SessionScreen.swift */; };
-		A10000000000000000000032 /* PhoneLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022 /* PhoneLink.swift */; };
-		A10000000000000000000033 /* Recorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023 /* Recorder.swift */; };
-		A10000000000000000000034 /* ScriptScroller.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024 /* ScriptScroller.swift */; };
-		A10000000000000000000035 /* PhoneScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* PhoneScreen.swift */; };
-		A10000000000000000000036 /* CaptureSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* CaptureSession.swift */; };
-		A10000000000000000000037 /* PadLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* PadLink.swift */; };
-		A10000000000000000000038 /* TakeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000028 /* TakeStore.swift */; };
+		A10000000000000000000031 /* PadApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000021 /* PadApp.swift */; };
+		A10000000000000000000032 /* PadScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022 /* PadScreen.swift */; };
+		A10000000000000000000035 /* PhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* PhoneApp.swift */; };
+		A10000000000000000000036 /* PhoneScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* PhoneScreen.swift */; };
+		A10000000000000000000037 /* Capture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* Capture.swift */; };
 		A10000000000000000000039 /* TeleprompterCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000051 /* TeleprompterCore */; };
 		A1000000000000000000003A /* TeleprompterCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000052 /* TeleprompterCore */; };
 /* End PBXBuildFile section */
@@ -22,14 +19,13 @@
 /* Begin PBXFileReference section */
 		A10000000000000000000011 /* SmartTeleprompterPad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SmartTeleprompterPad.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000012 /* SmartTeleprompterPhone.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SmartTeleprompterPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		A10000000000000000000021 /* SessionScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionScreen.swift; sourceTree = "<group>"; };
-		A10000000000000000000022 /* PhoneLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLink.swift; sourceTree = "<group>"; };
-		A10000000000000000000023 /* Recorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recorder.swift; sourceTree = "<group>"; };
-		A10000000000000000000024 /* ScriptScroller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptScroller.swift; sourceTree = "<group>"; };
-		A10000000000000000000025 /* PhoneScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneScreen.swift; sourceTree = "<group>"; };
-		A10000000000000000000026 /* CaptureSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSession.swift; sourceTree = "<group>"; };
-		A10000000000000000000027 /* PadLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadLink.swift; sourceTree = "<group>"; };
-		A10000000000000000000028 /* TakeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TakeStore.swift; sourceTree = "<group>"; };
+		A10000000000000000000021 /* PadApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadApp.swift; sourceTree = "<group>"; };
+		A10000000000000000000022 /* PadScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadScreen.swift; sourceTree = "<group>"; };
+		A10000000000000000000023 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A10000000000000000000025 /* PhoneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneApp.swift; sourceTree = "<group>"; };
+		A10000000000000000000026 /* PhoneScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneScreen.swift; sourceTree = "<group>"; };
+		A10000000000000000000027 /* Capture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Capture.swift; sourceTree = "<group>"; };
+		A10000000000000000000028 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -64,10 +60,9 @@
 		A10000000000000000000002 /* SmartTeleprompterPad */ = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000021 /* SessionScreen.swift */,
-				A10000000000000000000022 /* PhoneLink.swift */,
-				A10000000000000000000023 /* Recorder.swift */,
-				A10000000000000000000024 /* ScriptScroller.swift */,
+				A10000000000000000000021 /* PadApp.swift */,
+				A10000000000000000000022 /* PadScreen.swift */,
+				A10000000000000000000023 /* Info.plist */,
 			);
 			path = SmartTeleprompterPad;
 			sourceTree = "<group>";
@@ -75,10 +70,10 @@
 		A10000000000000000000003 /* SmartTeleprompterPhone */ = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000025 /* PhoneScreen.swift */,
-				A10000000000000000000026 /* CaptureSession.swift */,
-				A10000000000000000000027 /* PadLink.swift */,
-				A10000000000000000000028 /* TakeStore.swift */,
+				A10000000000000000000025 /* PhoneApp.swift */,
+				A10000000000000000000026 /* PhoneScreen.swift */,
+				A10000000000000000000027 /* Capture.swift */,
+				A10000000000000000000028 /* Info.plist */,
 			);
 			path = SmartTeleprompterPhone;
 			sourceTree = "<group>";
@@ -188,10 +183,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A10000000000000000000031 /* SessionScreen.swift in Sources */,
-				A10000000000000000000032 /* PhoneLink.swift in Sources */,
-				A10000000000000000000033 /* Recorder.swift in Sources */,
-				A10000000000000000000034 /* ScriptScroller.swift in Sources */,
+				A10000000000000000000031 /* PadApp.swift in Sources */,
+				A10000000000000000000032 /* PadScreen.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -199,10 +192,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A10000000000000000000035 /* PhoneScreen.swift in Sources */,
-				A10000000000000000000036 /* CaptureSession.swift in Sources */,
-				A10000000000000000000037 /* PadLink.swift in Sources */,
-				A10000000000000000000038 /* TakeStore.swift in Sources */,
+				A10000000000000000000035 /* PhoneApp.swift in Sources */,
+				A10000000000000000000036 /* PhoneScreen.swift in Sources */,
+				A10000000000000000000037 /* Capture.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

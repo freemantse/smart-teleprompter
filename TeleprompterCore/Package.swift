@@ -3,6 +3,10 @@ import PackageDescription
 
 let package = Package(
     name: "TeleprompterCore",
+    platforms: [
+        .iOS(.v18),
+        .macOS(.v14),
+    ],
     products: [
         .library(name: "TeleprompterCore", targets: ["TeleprompterCore"]),
     ],
