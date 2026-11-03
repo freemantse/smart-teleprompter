@@ -1,5 +1,7 @@
 # Smart Teleprompter
 
+Build plan for review, not a finished product: [PLAN.md](PLAN.md).
+
 The iPad shows the script. The iPhone records the video. Pause on the iPad freezes the prompt and pauses the movie. Stop writes the movie and a JSON sidecar on the iPhone.
 
 ## Open the project in Xcode
