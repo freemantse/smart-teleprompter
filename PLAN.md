@@ -1,101 +1,51 @@
 # Smart Teleprompter — PLAN
 
-Status: DRAFT. Not locked. No further product code until Freeman signs off this file.
+Status: DRAFT — discussed with Freeman 2026-11-03; NOT locked. No implementation until Freeman locks this file.
 
-## 1. Goals (v1)
+## Product
 
-- Teleprompter while recording.
-- Pause and resume locked to record.
-- Fuzzy match. Minor wording differences still advance the script.
-- Repeat and retake on demand.
-- Sidecar timeline synced to the footage for later storyboard, edit, B-roll, and sound effects.
+Two apps stay linked over MultipeerConnectivity. The service type is `smartprompt`. The iPad runs the teleprompter UI. A thin iPhone app is the companion camera. The product is not an iPad-only app. It does not hand recording to Apple's Camera app. The iPhone app uses the built-in camera hardware through AVFoundation. Audio follows the iOS route, so a DJI mic is used when it is plugged in or connected.
 
-## 2. Non-goals (v1)
+## Take controls (mirrored)
 
-- Auto-edit.
-- B-roll generation.
-- NLE plugin.
-- Mac and iPad are not recording platforms. The iPad is the teleprompter only.
-- Accounts, cloud sync, and monetization are out of this plan.
+Start, Pause, Resume, and Stop exist on both the iPad and the iPhone. Either device can send any of those four. The recording and the teleprompter stay in sync. Pause on either device freezes the prompt and the video together. Resume on either device continues both.
 
-## 3. Platform
+## While rolling (smart follow)
 
-- iPad runs the teleprompter UI.
-- iPhone does video and audio capture only.
-- Link is MultipeerConnectivity, service type `smartprompt`. The iPhone advertises. The iPad invites.
-- The iPad owns `LiveTake` and the media clock. The iPhone owns the camera and the file writes.
+The video keeps rolling until someone hits Pause. On-device speech recognition runs on the iPhone and drives the prompt on the iPad. The prompt holds when speech pauses. It follows when speech resumes. If the reader speaks an earlier line again, the prompt jumps back to that line. Minor wording differences still match. A manual tap can also jump back. Pause from either device freezes the prompt with the video. Resume continues both.
 
-## 4. Architecture (current intent)
+## Output
 
-- `TeleprompterCore` is the shared package. It holds `LiveTake`, the wire codec, and the sidecar types.
-- `SmartTeleprompterPad` is the iPad app. `SmartTeleprompterPhone` is the iPhone app.
-- Wire commands from the iPad are `record`, `pause`, `resume`, `stop`, and `writeSidecar`.
-- Wire replies from the iPhone are `ready`, `media`, `failed`, and `sidecarWritten`.
-- Output on the iPhone is `Takes/<take-id>.mov` and `Takes/<take-id>.json` in the app Documents directory.
-- `tMediaSec` is time on the movie file. Wall-clock time spent paused does not advance it.
-- Manual advance while recording is in the scaffold. Speech advance is a later slice.
+On Stop, the iPhone saves `Takes/<id>.mov` and `Takes/<id>.json`. The sidecar is option C. It stores the full script and the timeline events. Those events cover start and stop, pause and resume, advance, hold, and jump-back. Each event has `tMediaSec` on the movie timeline, the recognized spoken text, and the script position.
 
-## 5. Sidecar (draft contract)
+## Non-goals v1
 
-This schema is not signed off.
+Auto-edit, B-roll generation, an NLE plugin, accounts, cloud sync, and monetization are out of v1.
 
-Fields:
+## Architecture
 
-- `takeId`
-- `mediaPath`
-- `script`, or a hash of the script. Which one is an open question.
-- `events`
+`TeleprompterCore` is the shared package. `SmartTeleprompterPad` is the iPad app. `SmartTeleprompterPhone` is the iPhone app. The iPhone owns capture, on-device speech recognition, and the file and sidecar write, and it syncs those events to the iPad. The iPad owns the script UI, the follow display, and the mirrored controls.
 
-Each event has `tMediaSec`, a `type`, and room for later fields. Types for v1:
+## Build slices
 
-- `session_start`
-- `pause`
-- `resume`
-- `advance`
-- `retake`
-- `session_end`
+1. Pair the devices, and mirror Start, Pause, Resume, and Stop.
+2. Save the video and a basic JSON sidecar for those controls.
+3. Add iPhone speech recognition, and fuzzy follow, hold, and jump-back on the iPad.
+4. Extend the sidecar with spoken text and script positions.
+5. Device polish, and a proof that a connected DJI mic is the recorded audio route.
+6. TestFlight only after Freeman says to ship.
 
-`tMediaSec` is file media time in whole milliseconds. The scaffold writes the sidecar on Stop. Writing the same document at each pause is optional and not in the current scaffold.
+Each slice goes implement, then QA, then a draft pull request, then Freeman merges. Shipping is separate from merge.
 
-The scaffold's encoder uses the key `kind` and the strings `session_start`, `pause`, `resume`, and `session_end`. It does not yet emit `advance` or `retake`. Slice 5 decides whether the signed-off key is `kind` or `type`, and whether times are integers in milliseconds or decimal seconds. Until that sign-off, treat the on-disk JSON as a draft.
+## Open
 
-## 6. Slices / milestones
+- How a dropped link mid-take recovers.
+- Whether an empty script allows Start, or Start stays blocked.
 
-1. Link and clock. Scaffold is present on `main`. Verify it. Do not expand it until this plan is locked.
-2. Device verify. Xcode build, Multipeer, and pause/resume checked against `recordedDuration`.
-3. Fuzzy speech advance.
-4. Retake and repeat UX, plus sidecar markers for those actions.
-5. Sidecar schema sign-off with the video editor and analyst.
-6. Ship path. TestFlight only after Freeman says so.
+## Existing scaffold
 
-## 7. Acceptance per slice
+Early code on `main` is an unverified demo. Do not treat it as shipped. Do not expand product code until this plan is locked.
 
-Each slice ends with tests or a device proof, a QA pass, and a draft pull request. No merge without Freeman.
+## Lock rule
 
-1. Link and clock. `swift test` in `TeleprompterCore` passes for the pause lock, the sidecar bytes that exist today, and the wire messages. No new product behavior is added while this plan is DRAFT.
-2. Device verify. On a Mac with a physical iPad and a physical iPhone, both targets build. The devices connect. Pause on the iPad pauses the iPhone file and freezes the prompt. Resume continues both. Stop leaves `Takes/<take-id>.mov` beside `Takes/<take-id>.json`, and each `tMediaSec` matches the movie timeline within the tolerance Freeman accepts in the open questions. The iOS Simulator is not this proof. It usually has no camera.
-3. Fuzzy speech advance. A reading that differs by small wording still moves the prompt while recording. The prompt does not move while paused. An `advance` event records the file time. No network is required beyond the existing iPad-to-iPhone link.
-4. Retake and repeat. The reader can repeat a span or replace a take on demand. The sidecar gains a `retake` marker at the file time, and the saved movie matches the rule Freeman picks in the open questions.
-5. Sidecar schema sign-off. The video editor and analyst accept one schema. The encoder and the tests match that schema. Earlier draft files are not silently treated as final.
-6. Ship path. Freeman has said to ship. A TestFlight build is produced from the signed-off schema and the verified device flow. No App Store submission is implied by a TestFlight build.
-
-## 8. Open questions for Freeman
-
-- First-phone auto-connect, or a phone picker?
-- Sidecar version field? Script hash, or full script text?
-- Write the sidecar on every pause, or only on Stop?
-- What should a dropped link do? The scaffold pauses the iPhone and locks the iPad prompt. It does not resume by itself.
-- Lock the iPad to portrait, or keep portrait and both landscapes?
-- May a take start when the script is empty?
-- How close must `tMediaSec` match `recordedDuration` before device verify passes?
-- On retake, does the movie file drop the bad span, or does it keep the span and only mark it in the sidecar?
-
-## 9. Definition of PLAN locked
-
-Freeman says this file is locked. Only then does the PM hand a single implementation slice to the developer.
-
-Ready to implement is a later state. The plan is locked, and the PM has named exactly one slice from section 6. Work outside that slice waits.
-
-## 10. What already exists (do not treat as shipped)
-
-Commits on `main` from the early scaffold cover the clock, the wire codec, and the iPad and iPhone apps. Linux `TeleprompterCore` tests were claimed. Xcode, a device pair, and Multipeer were not verified. This is not a merged finished product. It is not on TestFlight.
+Freeman says this file is locked. Only then does the PM hand one slice to the developer.
