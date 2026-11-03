@@ -2,6 +2,8 @@
 
 Slice 1 pairs an iPad teleprompter with an iPhone camera. Start, Pause, Resume, and Stop are on both devices. Either device can send any of the four. The placeholder script scrolls only while the take is recording, and the iPhone pauses or resumes the movie with it.
 
+Slice 2 adds a JSON sidecar. On Stop, the iPhone saves the movie and a file that lists the take's Start, Pause, Resume, and Stop on the movie timeline.
+
 The locked plan is in [PLAN.md](PLAN.md).
 
 ## Open the apps in Xcode
@@ -31,9 +33,27 @@ Both devices invite each other. The link keeps a single peer.
 
 ## Where the movie lands
 
-On Stop, the iPhone writes `Takes/<id>.mov` in its Documents directory. `<id>` is a new UUID for that file. This slice does not write a JSON sidecar.
+On Stop, the iPhone writes `Takes/<id>.mov` and `Takes/<id>.json` in its Documents directory. `<id>` is a new UUID for that take. The status line names both files.
 
-To copy the movie off the phone, open Window > Devices and Simulators, select the iPhone, and download the app container.
+The sidecar looks like this:
+
+```json
+{
+  "events" : [
+    { "kind" : "start", "tMediaSec" : 0 },
+    { "kind" : "pause", "tMediaSec" : 4.2 },
+    { "kind" : "resume", "tMediaSec" : 4.2 },
+    { "kind" : "stop", "tMediaSec" : 9.817 }
+  ],
+  "id" : "<id>",
+  "movie" : "<id>.mov",
+  "version" : 1
+}
+```
+
+`tMediaSec` is the time in the saved movie, rounded to the millisecond. The paused stretch is not in the movie, so Resume has the same time as the Pause before it. Each event is placed at the movie's recorded duration when the iPhone acts on that control. If the movie ends without a Stop, for example when the disk fills, the iPhone adds Stop at the movie's final duration. If the recording fails, the iPhone writes no sidecar.
+
+To copy the files off the phone, open Window > Devices and Simulators, select the iPhone, and download the app container.
 
 ## Simulator
 
@@ -41,21 +61,22 @@ The iOS Simulator usually has no camera. The iPhone then shows "This iPhone has 
 
 ## What Linux ran
 
-On 2026-11-03, Swift 6.2.4 ran this command from the repo root and it exited 0:
+On 2026-11-04, Swift 6.2.4 ran this command from the repo root and it exited 0:
 
 ```
 swift test --package-path TeleprompterCore
 ```
 
-8 tests passed and 0 failed. The tests cover the phase changes for Start, Pause, Resume, and Stop, when the prompt is allowed to move, the button titles, the command JSON, and that a send with no connected peer does not advance the phase. They do not open a camera and they do not join a network.
+15 tests passed and 0 failed. The tests cover the phase changes for Start, Pause, Resume, and Stop, when the prompt is allowed to move, the button titles, the command JSON, and that a send with no connected peer does not advance the phase. They also cover the take log: event times, a Resume at the Pause time, ignored and late controls, times that never go backward, the sidecar JSON keys, and the write to `Takes/<id>.json`. They do not open a camera and they do not join a network.
 
 ## What still needs a Mac and two devices
 
 - Both schemes build in Xcode.
 - A command from either device changes the prompt and the movie together.
 - After Stop, `Takes/<id>.mov` plays, and the paused stretch is not in the file.
+- `Takes/<id>.json` sits next to the movie, and each `tMediaSec` matches the movie when you scrub to that time.
 - Pairing still works when both devices have the same name.
 
-This slice does not include speech recognition, fuzzy follow, jump-back, a JSON sidecar, or TestFlight.
+This slice does not include speech recognition, fuzzy follow, jump-back, spoken text or script positions in the sidecar, or TestFlight.
 
 A dropped link leaves each device on its last phase. The plan still leaves recovery open. The iPad shows a placeholder script, so this slice does not decide whether an empty script can start.

@@ -9,7 +9,8 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked 
     private var reason = "Starting the camera."
     private var desired = SessionPhase.idle
     private var opening = false
-    private var lastFile: String?
+    private var active: String?
+    private var takes: [String: (folder: URL, log: TakeLog)] = [:]
     private var onStatus: (@Sendable (String) -> Void)?
     private var onFailed: (@Sendable () -> Void)?
 
@@ -107,15 +108,19 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked 
         switch desired {
         case .idle:
             if movie.isRecording || movie.isRecordingPaused {
+                mark(.stop)
+                active = nil
                 movie.stopRecording()
             }
         case .paused:
             if movie.isRecording, !movie.isRecordingPaused {
+                mark(.pause)
                 movie.pauseRecording()
                 report("Paused")
             }
         case .recording:
             if movie.isRecordingPaused {
+                mark(.resume)
                 movie.resumeRecording()
                 report("Recording")
             } else if movie.isRecording {
@@ -139,7 +144,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked 
             giveUp()
             return
         }
-        let folder = documents.appendingPathComponent("Takes", isDirectory: true)
+        let folder = TakeFiles.folder(in: documents)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
@@ -147,9 +152,33 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked 
             return
         }
         let id = UUID().uuidString
-        lastFile = "Takes/\(id).mov"
+        var log = TakeLog()
+        log.record(.start, mediaSec: 0)
+        takes[id] = (folder, log)
+        active = id
         opening = true
-        movie.startRecording(to: folder.appendingPathComponent("\(id).mov"), recordingDelegate: self)
+        movie.startRecording(to: folder.appendingPathComponent(TakeFiles.movieName(id)), recordingDelegate: self)
+    }
+
+    private func mark(_ command: SessionCommand) {
+        guard let active else {
+            return
+        }
+        takes[active]?.log.record(command, mediaSec: movie.recordedDuration.seconds)
+    }
+
+    /// Writes `Takes/<id>.json` for a finished movie and returns what was saved.
+    private func saveSidecar(id: String, finalSec: Double) -> String {
+        guard var take = takes.removeValue(forKey: id) else {
+            return "Saved Takes/\(TakeFiles.movieName(id)). The iPhone lost the take log."
+        }
+        take.log.record(.stop, mediaSec: finalSec)
+        do {
+            try TakeFiles.write(TakeSidecar(id: id, events: take.log.events), in: take.folder)
+            return "Saved Takes/\(TakeFiles.movieName(id)) and Takes/\(TakeFiles.sidecarName(id))"
+        } catch {
+            return "Saved Takes/\(TakeFiles.movieName(id)). The iPhone could not write the sidecar."
+        }
     }
 
     private func giveUp() {
@@ -192,15 +221,24 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked 
         from connections: [AVCaptureConnection],
         error: Error?
     ) {
+        let id = outputFileURL.deletingPathExtension().lastPathComponent
+        let finalSec = output.recordedDuration.seconds
         queue.async {
             self.opening = false
+            if self.active == id {
+                self.active = nil
+            }
             let ok = self.finished(error)
-            if ok, self.desired == .idle, let lastFile = self.lastFile {
-                self.report("Saved \(lastFile)")
+            let saved = ok ? self.saveSidecar(id: id, finalSec: finalSec) : nil
+            if !ok {
+                self.takes[id] = nil
+            }
+            if let saved, self.desired == .idle {
+                self.report(saved)
                 return
             }
             self.desired = .idle
-            self.report(ok ? "The recording stopped." : "The iPhone could not record.")
+            self.report(saved.map { "The recording stopped. \($0)" } ?? "The iPhone could not record.")
             self.onFailed?()
         }
     }
