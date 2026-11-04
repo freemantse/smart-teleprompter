@@ -16,7 +16,9 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
     private var angle: CGFloat = 90
     private var opening = false
     private var active: String?
-    private var takes: [String: (folder: URL, log: TakeLog)] = [:]
+    private var script = Script("")
+    private var position = 0
+    private var takes: [String: (folder: URL, script: Script, log: TakeLog)] = [:]
     private var onStatus: (@Sendable (String) -> Void)?
     private var onEnded: (@Sendable () -> Void)?
 
@@ -56,11 +58,36 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
     }
 
     /// Drives the movie to match the take phase. `angle` levels a new movie.
-    func follow(_ phase: SessionPhase, angle: CGFloat) {
+    /// `script` and `position` are what the prompt shows at this control.
+    func follow(_ phase: SessionPhase, angle: CGFloat, script: Script, position: Int) {
         queue.async {
             self.desired = phase
             self.angle = angle
+            self.script = script
+            self.position = position
             self.reconcile()
+        }
+    }
+
+    /// Puts a prompt move on the active take's timeline at the movie's current duration.
+    func note(_ move: FollowMove, source: MoveSource, spoken: String?) {
+        queue.async {
+            switch move {
+            case let .advance(_, to), let .jumpBack(_, to):
+                self.position = to
+            case let .hold(at):
+                self.position = at
+            }
+            guard let active = self.active, let take = self.takes[active] else {
+                return
+            }
+            self.takes[active]?.log.note(
+                move,
+                source: source,
+                spoken: spoken,
+                line: take.script.line(at: self.position),
+                mediaSec: self.movie.recordedDuration.seconds
+            )
         }
     }
 
@@ -152,18 +179,23 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         }
         let id = UUID().uuidString
         var log = TakeLog()
-        log.record(.start, mediaSec: 0)
-        takes[id] = (folder, log)
+        log.record(.start, mediaSec: 0, position: position, line: script.line(at: position))
+        takes[id] = (folder, script, log)
         active = id
         opening = true
         movie.startRecording(to: folder.appendingPathComponent(TakeFiles.movieName(id)), recordingDelegate: self)
     }
 
     private func mark(_ command: SessionCommand) {
-        guard let active else {
+        guard let active, let take = takes[active] else {
             return
         }
-        takes[active]?.log.record(command, mediaSec: movie.recordedDuration.seconds)
+        takes[active]?.log.record(
+            command,
+            mediaSec: movie.recordedDuration.seconds,
+            position: position,
+            line: take.script.line(at: position)
+        )
     }
 
     /// Writes `Takes/<id>.json` for a finished movie and returns what was saved.
@@ -171,9 +203,9 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         guard var take = takes.removeValue(forKey: id) else {
             return "Saved Takes/\(TakeFiles.movieName(id)). The take log was lost."
         }
-        take.log.record(.stop, mediaSec: finalSec)
+        take.log.record(.stop, mediaSec: finalSec, position: position, line: take.script.line(at: position))
         do {
-            try TakeFiles.write(TakeSidecar(id: id, events: take.log.events), in: take.folder)
+            try TakeFiles.write(TakeSidecar(id: id, script: take.script, events: take.log.events), in: take.folder)
             return "Saved Takes/\(TakeFiles.movieName(id)) and Takes/\(TakeFiles.sidecarName(id))"
         } catch {
             return "Saved Takes/\(TakeFiles.movieName(id)). The sidecar could not be written."

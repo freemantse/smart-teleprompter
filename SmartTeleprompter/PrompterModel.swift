@@ -122,7 +122,7 @@ final class PrompterModel: ObservableObject {
         holding = false
         status = next.label
         UIApplication.shared.isIdleTimerDisabled = next != .idle
-        capture.follow(next, angle: rotation.captureAngle)
+        capture.follow(next, angle: rotation.captureAngle, script: script, position: cursor)
         listen(next)
         if next == .idle {
             cursor = 0
@@ -135,9 +135,15 @@ final class PrompterModel: ObservableObject {
             return
         }
         let target = script.lines[index].start
-        if phase == .recording {
-            _ = follower.jump(to: target)
-            holding = follower.holding
+        if phase == .recording, target != cursor {
+            if usesVoice {
+                _ = follower.jump(to: target)
+                holding = follower.holding
+            }
+            let move: FollowMove = target < cursor
+                ? .jumpBack(from: cursor, to: target)
+                : .advance(from: cursor, to: target)
+            capture.note(move, source: .tap, spoken: nil)
         }
         cursor = target
         pace.reset()
@@ -184,6 +190,7 @@ final class PrompterModel: ObservableObject {
     private func apply(_ move: FollowMove) {
         cursor = follower.cursor
         holding = follower.holding
+        capture.note(move, source: .speech, spoken: follower.spoken)
     }
 
     private func startTicker() {
@@ -214,6 +221,7 @@ final class PrompterModel: ObservableObject {
         }
         let next = pace.advance(cursor, by: now - lastTick, in: script)
         if next != cursor {
+            capture.note(.advance(from: cursor, to: next), source: .pace, spoken: nil)
             cursor = next
         }
     }

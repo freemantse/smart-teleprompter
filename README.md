@@ -41,7 +41,39 @@ The prompt moves at a fixed 140 words a minute instead when speech recognition i
 
 On Stop, the app writes `Takes/<id>.mov` and `Takes/<id>.json` in its Documents folder. `<id>` is a new UUID for that take. The status line names both files.
 
-`tMediaSec` is time in the saved movie, rounded to the millisecond. The paused stretch is not in the movie, so Resume has the same time as the Pause before it. If the movie ends without Stop, for example on a full disk or when the app goes to the background, the app adds Stop at the movie's final duration and returns to idle. If the recording fails, no sidecar is written.
+The sidecar holds the full script and the take's timeline:
+
+```json
+{
+  "version" : 2,
+  "id" : "<id>",
+  "movie" : "<id>.mov",
+  "script" : "Good morning. Welcome to the show.",
+  "scriptWords" : [ "Good", "morning.", "Welcome", "to", "the", "show." ],
+  "events" : [
+    { "kind" : "start", "tMediaSec" : 0, "position" : 0, "line" : 0 },
+    { "kind" : "advance", "tMediaSec" : 0.912, "from" : 0, "position" : 1, "line" : 0, "source" : "speech", "spoken" : "Good" },
+    { "kind" : "advance", "tMediaSec" : 1.304, "from" : 1, "position" : 2, "line" : 1, "source" : "speech", "spoken" : "Good morning" },
+    { "kind" : "hold", "tMediaSec" : 2.81, "position" : 2, "line" : 1, "source" : "speech", "spoken" : "Good morning" },
+    { "kind" : "pause", "tMediaSec" : 3.5, "position" : 2, "line" : 1 },
+    { "kind" : "resume", "tMediaSec" : 3.5, "position" : 2, "line" : 1 },
+    { "kind" : "jumpBack", "tMediaSec" : 4.1, "from" : 2, "position" : 0, "line" : 0, "source" : "tap" },
+    { "kind" : "stop", "tMediaSec" : 9.817, "position" : 6, "line" : 1 }
+  ]
+}
+```
+
+(Keys are sorted alphabetically in the real file.)
+
+- `kind` is one of `start`, `pause`, `resume`, `stop`, `advance`, `hold`, `jumpBack`.
+- `tMediaSec` is time in the saved movie, rounded to the millisecond, and never goes backward. The paused stretch is not in the movie, so Resume has the same time as the Pause before it.
+- `position` is the prompt cursor after the event: how many of `scriptWords` were read. `scriptWords[position]` is the next word. `from` is the cursor before a move. `line` is the overlay line (sentence) at `position`.
+- `source` says what moved the prompt: `speech`, `tap`, or `pace` (fixed pace, when voice follow is off).
+- `spoken` is the last few words the recognizer heard, as recognized.
+
+Moves are stamped when the app acts on them, so speech events trail the actual words by the recognizer's latency (usually a fraction of a second).
+
+If the movie ends without Stop, for example on a full disk or when the app goes to the background, the app adds Stop at the movie's final duration and returns to idle. If the recording fails, no sidecar is written.
 
 ## Code layout
 
