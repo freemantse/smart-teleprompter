@@ -2,11 +2,16 @@ import AVFoundation
 import TeleprompterCore
 
 /// Owns the capture session and the movie file. Every session change runs on `queue`.
-final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked Sendable {
+final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAudioDataOutputSampleBufferDelegate,
+    @unchecked Sendable {
     let session = AVCaptureSession()
     private let movie = AVCaptureMovieFileOutput()
+    private let audioTap = AVCaptureAudioDataOutput()
+    private let listener: Listener
     private let queue = DispatchQueue(label: "app.smartteleprompter.capture")
+    private let audioQueue = DispatchQueue(label: "app.smartteleprompter.audio")
     private var configured = false
+    private var tapsAudio = false
     private var desired = SessionPhase.idle
     private var angle: CGFloat = 90
     private var opening = false
@@ -14,6 +19,11 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked 
     private var takes: [String: (folder: URL, log: TakeLog)] = [:]
     private var onStatus: (@Sendable (String) -> Void)?
     private var onEnded: (@Sendable () -> Void)?
+
+    init(listener: Listener) {
+        self.listener = listener
+        super.init()
+    }
 
     /// `status` gets each line for the status bar. `ended` fires when a take stops
     /// without the user tapping Stop, so the app can return to idle.
@@ -25,21 +35,22 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked 
     }
 
     /// Asks for the camera and the microphone, builds the session, and starts it.
-    /// Returns the front camera when the session is ready, or why it is not.
-    func prepare() async -> (camera: AVCaptureDevice?, problem: String?) {
+    /// Returns the front camera when the session is ready, or why it is not,
+    /// and whether speech recognition can hear the session's microphone.
+    func prepare() async -> (camera: AVCaptureDevice?, problem: String?, hearsSpeech: Bool) {
         let video = await Self.access(.video)
         let audio = await Self.access(.audio)
         return await withCheckedContinuation { cont in
             queue.async {
                 guard video && audio else {
-                    cont.resume(returning: (nil, "Camera and microphone access is off. Turn both on in Settings."))
+                    cont.resume(returning: (nil, "Camera and microphone access is off. Turn both on in Settings.", false))
                     return
                 }
                 let result = self.configure()
                 if result.camera != nil, !self.session.isRunning {
                     self.session.startRunning()
                 }
-                cont.resume(returning: result)
+                cont.resume(returning: (result.camera, result.problem, self.tapsAudio))
             }
         }
     }
@@ -77,6 +88,13 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked 
             session.addInput(video)
             session.addInput(audio)
             session.addOutput(movie)
+            // Speech hears the same audio the movie records. If the session cannot carry
+            // a second audio output, voice follow is off and the prompt uses a fixed pace.
+            if session.canAddOutput(audioTap) {
+                audioTap.setSampleBufferDelegate(self, queue: audioQueue)
+                session.addOutput(audioTap)
+                tapsAudio = true
+            }
         } catch {
             return (nil, error.localizedDescription)
         }
@@ -183,6 +201,14 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked 
         default:
             return false
         }
+    }
+
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        listener.append(sampleBuffer)
     }
 
     func fileOutput(

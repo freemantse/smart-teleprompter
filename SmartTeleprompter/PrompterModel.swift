@@ -3,7 +3,13 @@ import SwiftUI
 import TeleprompterCore
 import UIKit
 
-/// Runs one take on this device: the phase, the prompt cursor, and the camera.
+/// How the prompt moves while rolling.
+enum FollowMode: Equatable {
+    case voice
+    case pace(reason: String)
+}
+
+/// Runs one take on this device: the phase, the prompt cursor, the camera, and the voice follow.
 @MainActor
 final class PrompterModel: ObservableObject {
     @Published private(set) var phase = SessionPhase.idle
@@ -11,10 +17,15 @@ final class PrompterModel: ObservableObject {
     @Published private(set) var status = "Starting the camera."
     @Published private(set) var script: Script
     @Published private(set) var cameraReady = false
+    @Published private(set) var mode = FollowMode.pace(reason: "Checking speech recognition.")
+    @Published private(set) var holding = false
 
-    let capture = Capture()
+    let listener = Listener()
+    let capture: Capture
     let preview = AVCaptureVideoPreviewLayer()
     private let rotation = Rotation()
+    private var follower: ScriptFollower
+    private var utterance = 0
     private var pace = PaceScroller()
     private var ticker: Timer?
     private var lastTick: TimeInterval?
@@ -22,7 +33,10 @@ final class PrompterModel: ObservableObject {
     private static let scriptKey = "script"
 
     init() {
-        script = Script(UserDefaults.standard.string(forKey: Self.scriptKey) ?? Script.placeholder)
+        let script = Script(UserDefaults.standard.string(forKey: Self.scriptKey) ?? Script.placeholder)
+        self.script = script
+        follower = ScriptFollower(script: script)
+        capture = Capture(listener: listener)
         preview.session = capture.session
         capture.bind(
             status: { [weak self] text in
@@ -36,6 +50,15 @@ final class PrompterModel: ObservableObject {
                 }
             }
         )
+        listener.bind { [weak self] text, utterance in
+            Task { @MainActor in
+                self?.hear(text, utterance: utterance)
+            }
+        }
+    }
+
+    var usesVoice: Bool {
+        mode == .voice
     }
 
     func prepare() async {
@@ -48,6 +71,16 @@ final class PrompterModel: ObservableObject {
             cameraReady = false
             status = result.problem ?? "The camera is not ready."
         }
+        let allowed = await Listener.authorize()
+        if !allowed {
+            mode = .pace(reason: "Speech recognition is off in Settings.")
+        } else if !result.hearsSpeech {
+            mode = .pace(reason: "The camera session cannot share its microphone with speech recognition.")
+        } else if let problem = listener.problem {
+            mode = .pace(reason: problem)
+        } else {
+            mode = .voice
+        }
         startTicker()
     }
 
@@ -56,6 +89,7 @@ final class PrompterModel: ObservableObject {
             return
         }
         script = Script(text)
+        follower = ScriptFollower(script: script)
         cursor = 0
         UserDefaults.standard.set(text, forKey: Self.scriptKey)
     }
@@ -81,15 +115,32 @@ final class PrompterModel: ObservableObject {
                 return
             }
             pace.reset()
+            follower = ScriptFollower(script: script, cursor: cursor)
         }
         phase = next
         lastTick = nil
+        holding = false
         status = next.label
         UIApplication.shared.isIdleTimerDisabled = next != .idle
+        capture.follow(next, angle: rotation.captureAngle)
+        listen(next)
         if next == .idle {
             cursor = 0
         }
-        capture.follow(next, angle: rotation.captureAngle)
+    }
+
+    /// A tap on an overlay line. Moves the prompt there, unless the take is paused.
+    func jump(toLine index: Int) {
+        guard phase != .paused, script.lines.indices.contains(index) else {
+            return
+        }
+        let target = script.lines[index].start
+        if phase == .recording {
+            _ = follower.jump(to: target)
+            holding = follower.holding
+        }
+        cursor = target
+        pace.reset()
     }
 
     /// The movie ended without Stop, for example on a full disk or an interruption.
@@ -99,16 +150,40 @@ final class PrompterModel: ObservableObject {
         }
         phase = .idle
         cursor = 0
+        holding = false
+        listen(.idle)
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
-    /// A tap on an overlay line. Moves the prompt there, unless the take is paused.
-    func jump(toLine index: Int) {
-        guard phase != .paused, script.lines.indices.contains(index) else {
+    /// Speech runs only while rolling. Pause stops it, so the prompt cannot move.
+    private func listen(_ phase: SessionPhase) {
+        guard usesVoice else {
             return
         }
-        cursor = script.lines[index].start
-        pace.reset()
+        if phase == .recording {
+            follower.resume()
+            listener.begin()
+        } else {
+            listener.end()
+        }
+    }
+
+    private func hear(_ text: String, utterance: Int) {
+        guard phase == .recording, usesVoice else {
+            return
+        }
+        if utterance != self.utterance {
+            self.utterance = utterance
+            follower.newUtterance()
+        }
+        if let move = follower.hear(text, at: ProcessInfo.processInfo.systemUptime) {
+            apply(move)
+        }
+    }
+
+    private func apply(_ move: FollowMove) {
+        cursor = follower.cursor
+        holding = follower.holding
     }
 
     private func startTicker() {
@@ -125,7 +200,16 @@ final class PrompterModel: ObservableObject {
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
         defer { lastTick = phase.promptRuns ? now : nil }
-        guard phase.promptRuns, let lastTick else {
+        guard phase.promptRuns else {
+            return
+        }
+        if usesVoice {
+            if let move = follower.tick(at: now) {
+                apply(move)
+            }
+            return
+        }
+        guard let lastTick else {
             return
         }
         let next = pace.advance(cursor, by: now - lastTick, in: script)

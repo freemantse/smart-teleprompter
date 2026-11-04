@@ -39,9 +39,15 @@ struct PrompterScreen: View {
     private var statusRow: some View {
         HStack(alignment: .center, spacing: 10) {
             PhaseBadge(phase: model.phase)
-            Text(model.status)
-                .font(.footnote)
-                .lineLimit(2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.status)
+                    .font(.footnote)
+                    .lineLimit(2)
+                Text(followText)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(2)
+            }
             Spacer(minLength: 8)
             Button("Script") {
                 editing = true
@@ -56,6 +62,20 @@ struct PrompterScreen: View {
 }
 
 /// The script over the camera. Read words dim, the next word amber, and the current line on top.
+extension PrompterScreen {
+    fileprivate var followText: String {
+        switch model.mode {
+        case .voice:
+            if model.phase == .recording {
+                return model.holding ? "Holding until you speak" : "Following your voice"
+            }
+            return "Voice follow is on"
+        case .pace(let reason):
+            return "Fixed pace. \(reason)"
+        }
+    }
+}
+
 struct PromptOverlay: View {
     let script: Script
     let cursor: Int
