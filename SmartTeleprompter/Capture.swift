@@ -16,6 +16,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
     private var angle: CGFloat = 90
     private var opening = false
     private var active: String?
+    private var input: AudioInput?
     private var script = Script("")
     private var position = 0
     private var takes: [String: (folder: URL, script: Script, log: TakeLog)] = [:]
@@ -69,6 +70,17 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         }
     }
 
+    /// Records the microphone iOS routes from, now and on the active take's timeline.
+    func route(_ input: AudioInput?) {
+        queue.async {
+            self.input = input
+            guard let input, let active = self.active else {
+                return
+            }
+            self.takes[active]?.log.route(input, mediaSec: self.movie.recordedDuration.seconds)
+        }
+    }
+
     /// Puts a prompt move on the active take's timeline at the movie's current duration.
     func note(_ move: FollowMove, source: MoveSource, spoken: String?) {
         queue.async {
@@ -103,6 +115,10 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         guard let mic = AVCaptureDevice.default(for: .audio) else {
             return (nil, "This device has no microphone.")
         }
+        // The app owns the audio session so a Bluetooth or USB mic (for example a DJI
+        // receiver) stays the route. The capture session records whatever that route is.
+        session.automaticallyConfiguresApplicationAudioSession = false
+        _ = AudioRouting.configure()
         session.beginConfiguration()
         defer { session.commitConfiguration() }
         session.sessionPreset = .high
@@ -180,6 +196,10 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         let id = UUID().uuidString
         var log = TakeLog()
         log.record(.start, mediaSec: 0, position: position, line: script.line(at: position))
+        if let input {
+            log.route(input, mediaSec: 0)
+            AudioRouting.log.notice("Take \(id, privacy: .public) records from \(input.label, privacy: .public) [\(input.port, privacy: .public)]")
+        }
         takes[id] = (folder, script, log)
         active = id
         opening = true
@@ -205,8 +225,12 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         }
         take.log.record(.stop, mediaSec: finalSec, position: position, line: take.script.line(at: position))
         do {
-            try TakeFiles.write(TakeSidecar(id: id, script: take.script, events: take.log.events), in: take.folder)
-            return "Saved Takes/\(TakeFiles.movieName(id)) and Takes/\(TakeFiles.sidecarName(id))"
+            try TakeFiles.write(
+                TakeSidecar(id: id, script: take.script, events: take.log.events, audioInputs: take.log.audioInputs),
+                in: take.folder
+            )
+            let mic = take.log.audioInputs.first.map { " Mic: \($0.input.label)." } ?? ""
+            return "Saved Takes/\(TakeFiles.movieName(id)) and Takes/\(TakeFiles.sidecarName(id)).\(mic)"
         } catch {
             return "Saved Takes/\(TakeFiles.movieName(id)). The sidecar could not be written."
         }

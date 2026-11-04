@@ -4,12 +4,16 @@
 <dict>
 	<key>CFBundleDisplayName</key>
 	<string>Smart Teleprompter</string>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Smart Teleprompter films you with this device's camera while the script scrolls over the preview.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Smart Teleprompter records your voice with the active microphone, including a connected external mic.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Smart Teleprompter listens on this device to keep the script with your voice. Audio is not sent to a server.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 	<key>UIRequiresFullScreen</key>
 	<true/>
 	<key>UISupportedInterfaceOrientations~iphone</key>

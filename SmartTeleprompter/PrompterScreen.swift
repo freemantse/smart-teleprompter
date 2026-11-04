@@ -4,6 +4,7 @@ import TeleprompterCore
 struct PrompterScreen: View {
     @StateObject private var model = PrompterModel()
     @State private var editing = false
+    @AppStorage("promptFontSize") private var fontSize = 30.0
 
     var body: some View {
         GeometryReader { geo in
@@ -12,7 +13,12 @@ struct PrompterScreen: View {
                 CameraPreview(layer: model.preview)
                     .ignoresSafeArea()
                 VStack(spacing: 12) {
-                    PromptOverlay(script: model.script, cursor: model.cursor, onTapLine: model.jump(toLine:))
+                    PromptOverlay(
+                        script: model.script,
+                        cursor: model.cursor,
+                        onTapLine: model.jump(toLine:),
+                        fontSize: CGFloat(fontSize)
+                    )
                         .frame(height: geo.size.height * 0.42)
                         .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
                     statusRow
@@ -47,8 +53,23 @@ struct PrompterScreen: View {
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.75))
                     .lineLimit(2)
+                MicLabel(input: model.input)
             }
             Spacer(minLength: 8)
+            Button {
+                fontSize = max(20, fontSize - 4)
+            } label: {
+                Image(systemName: "textformat.size.smaller")
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Smaller text")
+            Button {
+                fontSize = min(64, fontSize + 4)
+            } label: {
+                Image(systemName: "textformat.size.larger")
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Larger text")
             Button("Script") {
                 editing = true
             }
@@ -135,6 +156,19 @@ struct PromptOverlay: View {
         }
         return Text(text)
             .font(.system(size: fontSize, weight: index == current ? .bold : .medium))
+    }
+}
+
+/// Shows which microphone the movie records from. Green when it is external, such as a DJI mic.
+struct MicLabel: View {
+    let input: AudioInput?
+
+    var body: some View {
+        Label(input.map { "Mic: \($0.label)" } ?? "Mic: none", systemImage: "mic.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(input?.isExternal == true ? Color.green : Color.white.opacity(0.75))
+            .lineLimit(1)
+            .accessibilityLabel(input.map { "Recording from \($0.name)" } ?? "No microphone")
     }
 }
 

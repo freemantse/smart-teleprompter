@@ -73,6 +73,8 @@ public struct TakeEvent: Codable, Equatable, Sendable {
 public struct TakeLog: Equatable, Sendable {
     public private(set) var events: [TakeEvent] = []
     public private(set) var phase = SessionPhase.idle
+    /// The microphone the take recorded from, and each change while it ran.
+    public private(set) var audioInputs: [AudioInputStamp] = []
 
     public init() {}
 
@@ -130,6 +132,17 @@ public struct TakeLog: Equatable, Sendable {
         return true
     }
 
+    /// Records the active microphone. Ignored before Start, after Stop, and when it did not change.
+    @discardableResult
+    public mutating func route(_ input: AudioInput, mediaSec: Double) -> Bool {
+        guard phase != .idle, audioInputs.last?.input != input else {
+            return false
+        }
+        let t = phase == .paused ? lastTime : time(mediaSec)
+        audioInputs.append(AudioInputStamp(tMediaSec: max(t, audioInputs.last?.tMediaSec ?? 0), input: input))
+        return true
+    }
+
     private var lastTime: Double {
         events.last?.tMediaSec ?? 0
     }
@@ -156,14 +169,17 @@ public struct TakeSidecar: Codable, Equatable, Sendable {
     /// The script words that event positions count. `position` 0 is before the first word.
     public let scriptWords: [String]
     public let events: [TakeEvent]
+    /// The microphone that recorded the movie, and each change while it ran.
+    public let audioInputs: [AudioInputStamp]
 
-    public init(id: String, script: Script, events: [TakeEvent]) {
+    public init(id: String, script: Script, events: [TakeEvent], audioInputs: [AudioInputStamp] = []) {
         version = Self.currentVersion
         self.id = id
         movie = TakeFiles.movieName(id)
         self.script = script.text
         scriptWords = script.words.map(\.text)
         self.events = events
+        self.audioInputs = audioInputs
     }
 
     public func encoded() throws -> Data {

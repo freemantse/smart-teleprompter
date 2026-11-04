@@ -90,7 +90,7 @@ final class TakeTests: XCTestCase {
         let data = try sidecar.encoded()
 
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(Set(object.keys), ["version", "id", "movie", "script", "scriptWords", "events"])
+        XCTAssertEqual(Set(object.keys), ["version", "id", "movie", "script", "scriptWords", "events", "audioInputs"])
         XCTAssertEqual(object["version"] as? Int, 2)
         XCTAssertEqual(object["id"] as? String, "ABC")
         XCTAssertEqual(object["movie"] as? String, "ABC.mov")

@@ -19,6 +19,7 @@ final class PrompterModel: ObservableObject {
     @Published private(set) var cameraReady = false
     @Published private(set) var mode = FollowMode.pace(reason: "Checking speech recognition.")
     @Published private(set) var holding = false
+    @Published private(set) var input: AudioInput?
 
     let listener = Listener()
     let capture: Capture
@@ -29,6 +30,7 @@ final class PrompterModel: ObservableObject {
     private var pace = PaceScroller()
     private var ticker: Timer?
     private var lastTick: TimeInterval?
+    private var routeObserver: NSObjectProtocol?
 
     private static let scriptKey = "script"
 
@@ -81,7 +83,33 @@ final class PrompterModel: ObservableObject {
         } else {
             mode = .voice
         }
+        refreshRoute(reason: "launch")
+        routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            MainActor.assumeIsolated {
+                if reason == .newDeviceAvailable {
+                    AudioRouting.preferExternal()
+                }
+                self?.refreshRoute(reason: "route change \(raw ?? 0)")
+            }
+        }
         startTicker()
+    }
+
+    /// Reads the active microphone, shows it, logs it, and stamps it on the take.
+    private func refreshRoute(reason: String) {
+        let current = AudioRouting.current
+        let name = current.map { "\($0.label) [\($0.port)]" } ?? "none"
+        AudioRouting.log.notice("Active input (\(reason, privacy: .public)): \(name, privacy: .public)")
+        if current != input {
+            input = current
+        }
+        capture.route(current)
     }
 
     func setScript(_ text: String) {
@@ -116,6 +144,7 @@ final class PrompterModel: ObservableObject {
             }
             pace.reset()
             follower = ScriptFollower(script: script, cursor: cursor)
+            refreshRoute(reason: "start")
         }
         phase = next
         lastTick = nil

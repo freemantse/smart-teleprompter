@@ -23,6 +23,25 @@ iPhone stays portrait. iPad runs full screen in any orientation.
 
 Tap any line to move the prompt there, except while paused.
 
+## Microphone and DJI proof
+
+The app sets the audio session itself (`playAndRecord`, `videoRecording` mode, Bluetooth allowed) instead of letting the capture session do it, so a DJI receiver stays the route. When inputs are listed, the app prefers USB, then wired, then line in, then Bluetooth, then the built-in mic, and a port named DJI first among equals. Plugging in a mic mid-session re-applies that choice.
+
+Proof that the connected DJI mic is the recorded route, in three places:
+
+1. The overlay shows `Mic: <port name> · <kind>`, for example `Mic: DJI Mic 2 · USB`, in green when the input is external. It updates on every route change.
+2. Each route read is logged with `os.Logger`, subsystem `app.smartteleprompter`, category `audio`: at launch, at Start, and on each change. Start also logs `Take <id> records from DJI Mic 2 · USB [USBAudio]`. Watch it in Console.app with the device selected, filtered by that subsystem.
+3. The sidecar has `audioInputs`: the input at `tMediaSec` 0 and each change during the take, with `name`, `port` (the raw `AVAudioSession.Port`), and `kind`. The status line after Stop ends with `Mic: <label>.`
+
+The speech recognizer hears the same capture-session audio, so voice follow also listens through the DJI mic.
+
+## Polish
+
+- Text size buttons next to Script. The size is kept between launches.
+- The screen does not dim while a take is open.
+- The status bar hides during a take.
+- Takes show in the Files app under On My iPhone (or iPad) > Smart Teleprompter > Takes.
+
 ## Voice follow
 
 Speech recognition runs on this device only (`requiresOnDeviceRecognition`). It hears the capture session's own audio, so it listens to the same microphone the movie records. The video keeps rolling while you are silent; only Pause stops it.
@@ -78,7 +97,7 @@ If the movie ends without Stop, for example on a full disk or when the app goes 
 ## Code layout
 
 - `SmartTeleprompter/` is the app: camera, overlay, controls.
-- `TeleprompterCore/` is a Swift package with no UI or camera code, so its tests run on Linux: the phase rules, the script model, the fixed-pace scroller, the voice follower, and the take log and sidecar.
+- `TeleprompterCore/` is a Swift package with no UI or camera code, so its tests run on Linux: the phase rules, the script model, the fixed-pace scroller, the voice follower, the take log and sidecar, and the microphone preference.
 - `scripts/make_app_icon.py` redraws `SmartTeleprompter/Assets.xcassets/AppIcon.appiconset`.
 
 ## Test
