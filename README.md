@@ -100,8 +100,44 @@ If the movie ends without Stop, for example on a full disk or when the app goes 
 - `TeleprompterCore/` is a Swift package with no UI or camera code, so its tests run on Linux: the phase rules, the script model, the fixed-pace scroller, the voice follower, the take log and sidecar, and the microphone preference.
 - `scripts/make_app_icon.py` redraws `SmartTeleprompter/Assets.xcassets/AppIcon.appiconset`.
 
+## TestFlight-ready packaging (not uploaded)
+
+What ships in the repo:
+
+- One universal target, bundle id `app.smartteleprompter`, display name **Smart Teleprompter**, version 1.0.
+- A complete `AppIcon` set: every iPhone and iPad size plus the 1024 marketing icon, all without alpha.
+- `PrivacyInfo.xcprivacy`: no tracking, no collected data, and the required-reason APIs the app calls (`UserDefaults` CA92.1 for the saved script and text size, system uptime 35F9.1 for hold timing).
+- `ITSAppUsesNonExemptEncryption` = NO, category Photo & Video, usage strings for the camera, the microphone, and speech recognition.
+- `ExportOptions.plist` with `method` = `app-store-connect` and `destination` = `export`.
+- `scripts/archive.sh` archives Release and exports an `.ipa` to `build/export`. It refuses to run if the export destination is changed to upload. It never uploads.
+- `scripts/check_release.py` checks the above without a Mac.
+
+Steps for a human on a Mac, in order:
+
+1. Create the app record for `app.smartteleprompter` in App Store Connect, named Smart Teleprompter.
+2. Run `DEVELOPMENT_TEAM=<team id> scripts/archive.sh`. The build number defaults to the current time.
+3. Upload `build/export/*.ipa` with Xcode Organizer or Transporter **only after Freeman says to ship**.
+
 ## Test
+
+From the repo root:
 
 ```
 swift test --package-path TeleprompterCore
+python3 scripts/check_release.py
 ```
+
+The Core tests cover the phase rules, the script model and fixed pace, the voice follower (word keys, slips, follow, hold, jump-back, skips, repeated phrases, taps), the take timeline and the sidecar JSON, and the microphone preference. They do not open a camera, a microphone, or the speech recognizer.
+
+## What still needs a Mac and a device
+
+Linux cannot compile SwiftUI, AVFoundation, or Speech. The app sources were only syntax-checked there (`swiftc -parse`). On a Mac and a real device, check:
+
+- The `SmartTeleprompter` scheme builds in Xcode 16+ (the project uses folder-synced groups and Swift 5 language mode for the app target) and archives with `scripts/archive.sh`.
+- The home screen shows Smart Teleprompter with the icon, on iPhone and iPad.
+- The capture session accepts the movie output and the audio data output together. If it does not, the status line says "Fixed pace" with the reason, and the app still records.
+- Voice follow on a real voice: follow, hold after silence, jump back after an earlier line, and recognizer latency.
+- Pause freezes the prompt and the movie; `Takes/<id>.mov` has no paused stretch; each `tMediaSec` matches the movie when scrubbed.
+- iPad landscape movies come out level.
+- With a DJI receiver plugged in (USB-C or Lightning) and with a DJI mic over Bluetooth: the overlay shows it, Console shows the log line, the sidecar `audioInputs` names it, and the movie audio is from it. Unplugging mid-take records a change to the built-in mic.
+- Takes show in the Files app.

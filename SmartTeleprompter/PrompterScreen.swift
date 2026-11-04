@@ -145,13 +145,15 @@ struct PromptOverlay: View {
         var text = AttributedString()
         for i in line.start..<line.end {
             var word = AttributedString(script.words[i].text + (i + 1 < line.end ? " " : ""))
+            let color: Color
             if i < cursor {
-                word.foregroundColor = .white.opacity(0.38)
+                color = Color.white.opacity(0.38)
             } else if i == cursor {
-                word.foregroundColor = Self.accent
+                color = Self.accent
             } else {
-                word.foregroundColor = index == current ? .white : .white.opacity(0.72)
+                color = index == current ? Color.white : Color.white.opacity(0.72)
             }
+            word.swiftUI.foregroundColor = color
             text += word
         }
         return Text(text)

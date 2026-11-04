@@ -21,7 +21,7 @@ final class PrompterModel: ObservableObject {
     @Published private(set) var holding = false
     @Published private(set) var input: AudioInput?
 
-    let listener = Listener()
+    let listener: Listener
     let capture: Capture
     let preview = AVCaptureVideoPreviewLayer()
     private let rotation = Rotation()
@@ -38,6 +38,8 @@ final class PrompterModel: ObservableObject {
         let script = Script(UserDefaults.standard.string(forKey: Self.scriptKey) ?? Script.placeholder)
         self.script = script
         follower = ScriptFollower(script: script)
+        let listener = Listener()
+        self.listener = listener
         capture = Capture(listener: listener)
         preview.session = capture.session
         capture.bind(
@@ -64,6 +66,9 @@ final class PrompterModel: ObservableObject {
     }
 
     func prepare() async {
+        guard ticker == nil else {
+            return
+        }
         let result = await capture.prepare()
         if let camera = result.camera {
             rotation.track(camera, preview: preview)

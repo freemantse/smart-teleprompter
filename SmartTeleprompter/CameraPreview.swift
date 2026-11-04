@@ -66,7 +66,7 @@ final class Rotation {
         }
     }
 
-    private static func apply(_ angle: CGFloat, to preview: AVCaptureVideoPreviewLayer) {
+    nonisolated private static func apply(_ angle: CGFloat, to preview: AVCaptureVideoPreviewLayer) {
         guard let connection = preview.connection, connection.isVideoRotationAngleSupported(angle) else {
             return
         }
