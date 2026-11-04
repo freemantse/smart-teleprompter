@@ -59,54 +59,8 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(paused.promptRuns)
     }
 
-    func testCommandTitlesAndWireBytes() {
-        let rows: [(SessionCommand, String, String)] = [
-            (.start, "Start", "{\"command\":\"start\"}"),
-            (.pause, "Pause", "{\"command\":\"pause\"}"),
-            (.resume, "Resume", "{\"command\":\"resume\"}"),
-            (.stop, "Stop", "{\"command\":\"stop\"}"),
-        ]
-        XCTAssertEqual(SessionCommand.allCases, rows.map(\.0))
-        for (command, title, json) in rows {
-            XCTAssertEqual(command.title, title)
-            XCTAssertEqual(Wire.encode(command), Data(json.utf8))
-            XCTAssertEqual(Wire.decode(Data(json.utf8)), command)
-        }
-        XCTAssertEqual(Wire.decode(Data("{\"command\" : \"pause\", \"extra\": true}".utf8)), .pause)
-    }
-
-    func testMalformedCommandsDecodeToNil() {
-        let payloads = ["", "nope", "{}", "{\"command\":1}", "{\"command\":\"jump\"}", "[]", "null"]
-        for payload in payloads {
-            XCTAssertNil(Wire.decode(Data(payload.utf8)))
-        }
-    }
-
-    func testUnpairedSendDoesNotAdvancePhase() {
-        XCTAssertFalse(PeerDelivery.allowed(peerCount: 0))
-        XCTAssertTrue(PeerDelivery.allowed(peerCount: 1))
-        for phase in SessionPhase.allCases {
-            for command in SessionCommand.allCases {
-                let unpaired = PeerDelivery.phase(
-                    phase,
-                    applying: command,
-                    delivered: PeerDelivery.allowed(peerCount: 0)
-                )
-                XCTAssertEqual(unpaired, phase)
-                XCTAssertEqual(unpaired.promptRuns, phase.promptRuns)
-            }
-        }
-        XCTAssertEqual(
-            PeerDelivery.phase(.idle, applying: .start, delivered: PeerDelivery.allowed(peerCount: 1)),
-            .recording
-        )
-        XCTAssertFalse(PeerDelivery.phase(.idle, applying: .start, delivered: false).promptRuns)
-    }
-
-    func testServiceTypeFitsMultipeer() {
-        let type = SmartPrompt.serviceType
-        XCTAssertEqual(type, "smartprompt")
-        XCTAssertLessThanOrEqual(type.count, 15)
-        XCTAssertNotNil(type.range(of: "^[a-z0-9-]+$", options: .regularExpression))
+    func testCommandTitles() {
+        XCTAssertEqual(SessionCommand.allCases, [.start, .pause, .resume, .stop])
+        XCTAssertEqual(SessionCommand.allCases.map(\.title), ["Start", "Pause", "Resume", "Stop"])
     }
 }

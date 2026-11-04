@@ -1,9 +1,5 @@
 import Foundation
 
-public enum SmartPrompt {
-    public static let serviceType = "smartprompt"
-}
-
 public enum SessionPhase: Equatable, Sendable, CaseIterable {
     case idle
     case recording
@@ -59,38 +55,5 @@ public enum SessionCommand: String, Codable, Equatable, Hashable, Sendable, Case
         case .stop:
             "Stop"
         }
-    }
-}
-
-public enum PeerDelivery {
-    public static func allowed(peerCount: Int) -> Bool {
-        peerCount > 0
-    }
-
-    public static func phase(
-        _ phase: SessionPhase,
-        applying command: SessionCommand,
-        delivered: Bool
-    ) -> SessionPhase {
-        guard delivered else {
-            return phase
-        }
-        return phase.apply(command)
-    }
-}
-
-public enum Wire {
-    public static func encode(_ command: SessionCommand) -> Data {
-        Data("{\"command\":\"\(command.rawValue)\"}".utf8)
-    }
-
-    public static func decode(_ data: Data) -> SessionCommand? {
-        guard
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let raw = object["command"] as? String
-        else {
-            return nil
-        }
-        return SessionCommand(rawValue: raw)
     }
 }

@@ -14,9 +14,9 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "A10000000000000000000071"
-               BuildableName = "SmartTeleprompterPad.app"
-               BlueprintName = "SmartTeleprompterPad"
+               BlueprintIdentifier = "B10000000000000000000010"
+               BuildableName = "SmartTeleprompter.app"
+               BlueprintName = "SmartTeleprompter"
                ReferencedContainer = "container:SmartTeleprompter.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -42,9 +42,9 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "A10000000000000000000071"
-            BuildableName = "SmartTeleprompterPad.app"
-            BlueprintName = "SmartTeleprompterPad"
+            BlueprintIdentifier = "B10000000000000000000010"
+            BuildableName = "SmartTeleprompter.app"
+            BlueprintName = "SmartTeleprompter"
             ReferencedContainer = "container:SmartTeleprompter.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -59,9 +59,9 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "A10000000000000000000071"
-            BuildableName = "SmartTeleprompterPad.app"
-            BlueprintName = "SmartTeleprompterPad"
+            BlueprintIdentifier = "B10000000000000000000010"
+            BuildableName = "SmartTeleprompter.app"
+            BlueprintName = "SmartTeleprompter"
             ReferencedContainer = "container:SmartTeleprompter.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>

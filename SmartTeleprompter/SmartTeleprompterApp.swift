@@ -1,10 +1,10 @@
 import SwiftUI
 
 @main
-struct PhoneApp: App {
+struct SmartTeleprompterApp: App {
     var body: some Scene {
         WindowGroup {
-            PhoneScreen()
+            PrompterScreen()
         }
     }
 }
