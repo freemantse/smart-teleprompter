@@ -8,7 +8,7 @@ One native app on iPhone and iPad (universal). The teleprompter is text overlaid
 
 Display name: Smart Teleprompter (with a space). Bundle/display name and all user-facing strings use that; avoid SmartTeleprompter in UI.
 
-App icon: pending asset from PM. Slice 1 includes a proper iOS AppIcon asset catalog for the universal app.
+App icon: generated in-repo and shipped in Slice 1 as a complete iOS AppIcon asset catalog for the universal app (1024 master plus every iPhone and iPad size). The mark is a camera viewfinder with prompt lines and a record dot, with no text. `scripts/make_app_icon.py` redraws it. PM can swap the art later without code changes.
 
 ## Take controls
 
@@ -32,7 +32,7 @@ One app target (universal iPhone + iPad) plus shared core as needed. This device
 
 ## Build slices
 
-1. Single-app shell: camera preview, overlay script, Start/Pause/Resume/Stop, and the AppIcon asset catalog (icon asset pending from PM).
+1. Single-app shell: camera preview, overlay script, Start/Pause/Resume/Stop, and the AppIcon asset catalog (generated icon).
 2. Save video and a basic JSON sidecar for those controls.
 3. On-device speech recognition with fuzzy follow, hold, and jump-back.
 4. Extend the sidecar with spoken text and script positions.
