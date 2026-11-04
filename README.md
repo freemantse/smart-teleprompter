@@ -18,10 +18,16 @@ iPhone stays portrait. iPad runs full screen in any orientation.
 1. Run on an iPhone or iPad. Allow the camera and the microphone.
 2. Tap **Script** to write what you will say. The script is kept between launches. An empty script keeps Start disabled.
 3. Tap **Start**. The prompt moves, and the next word is amber.
-4. Tap **Pause**. The prompt freezes. Tap **Resume** to continue.
-5. Tap **Stop**. The prompt returns to the top.
+4. Tap **Pause**. The prompt and the movie freeze together. Tap **Resume** to continue both.
+5. Tap **Stop**. The prompt returns to the top, and the movie is saved.
 
 Tap any line to move the prompt there, except while paused.
+
+## Where the take lands
+
+On Stop, the app writes `Takes/<id>.mov` and `Takes/<id>.json` in its Documents folder. `<id>` is a new UUID for that take. The status line names both files.
+
+`tMediaSec` is time in the saved movie, rounded to the millisecond. The paused stretch is not in the movie, so Resume has the same time as the Pause before it. If the movie ends without Stop, for example on a full disk or when the app goes to the background, the app adds Stop at the movie's final duration and returns to idle. If the recording fails, no sidecar is written.
 
 ## Code layout
 

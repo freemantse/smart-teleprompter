@@ -56,6 +56,16 @@ final class TakeTests: XCTestCase {
         XCTAssertEqual(log.events.last?.tMediaSec, 4)
     }
 
+    func testMovieThatEndsWithoutStopGetsStopAtItsFinalDuration() {
+        // The app adds Stop at the movie's final duration when the file ends on its own.
+        var log = TakeLog()
+        log.record(.start, mediaSec: 0)
+        log.record(.pause, mediaSec: 1.5)
+        log.record(.resume, mediaSec: 1.5)
+        XCTAssertTrue(log.record(.stop, mediaSec: 8.1234))
+        XCTAssertEqual(log.events.last, TakeEvent(kind: .stop, tMediaSec: 8.123))
+    }
+
     func testLogTimesNeverGoBackwardOrBecomeNonFinite() {
         var log = TakeLog()
         log.record(.start, mediaSec: 0)

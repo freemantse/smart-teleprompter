@@ -24,6 +24,18 @@ final class PrompterModel: ObservableObject {
     init() {
         script = Script(UserDefaults.standard.string(forKey: Self.scriptKey) ?? Script.placeholder)
         preview.session = capture.session
+        capture.bind(
+            status: { [weak self] text in
+                Task { @MainActor in
+                    self?.status = text
+                }
+            },
+            ended: { [weak self] in
+                Task { @MainActor in
+                    self?.endTake()
+                }
+            }
+        )
     }
 
     func prepare() async {
@@ -77,6 +89,17 @@ final class PrompterModel: ObservableObject {
         if next == .idle {
             cursor = 0
         }
+        capture.follow(next, angle: rotation.captureAngle)
+    }
+
+    /// The movie ended without Stop, for example on a full disk or an interruption.
+    private func endTake() {
+        guard phase != .idle else {
+            return
+        }
+        phase = .idle
+        cursor = 0
+        UIApplication.shared.isIdleTimerDisabled = false
     }
 
     /// A tap on an overlay line. Moves the prompt there, unless the take is paused.

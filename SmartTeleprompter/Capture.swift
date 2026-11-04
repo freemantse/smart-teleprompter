@@ -1,10 +1,28 @@
 import AVFoundation
+import TeleprompterCore
 
-/// Owns the capture session. Every session change runs on `queue`.
-final class Capture: NSObject, @unchecked Sendable {
+/// Owns the capture session and the movie file. Every session change runs on `queue`.
+final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked Sendable {
     let session = AVCaptureSession()
+    private let movie = AVCaptureMovieFileOutput()
     private let queue = DispatchQueue(label: "app.smartteleprompter.capture")
     private var configured = false
+    private var desired = SessionPhase.idle
+    private var angle: CGFloat = 90
+    private var opening = false
+    private var active: String?
+    private var takes: [String: (folder: URL, log: TakeLog)] = [:]
+    private var onStatus: (@Sendable (String) -> Void)?
+    private var onEnded: (@Sendable () -> Void)?
+
+    /// `status` gets each line for the status bar. `ended` fires when a take stops
+    /// without the user tapping Stop, so the app can return to idle.
+    func bind(status: @escaping @Sendable (String) -> Void, ended: @escaping @Sendable () -> Void) {
+        queue.async {
+            self.onStatus = status
+            self.onEnded = ended
+        }
+    }
 
     /// Asks for the camera and the microphone, builds the session, and starts it.
     /// Returns the front camera when the session is ready, or why it is not.
@@ -26,6 +44,15 @@ final class Capture: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Drives the movie to match the take phase. `angle` levels a new movie.
+    func follow(_ phase: SessionPhase, angle: CGFloat) {
+        queue.async {
+            self.desired = phase
+            self.angle = angle
+            self.reconcile()
+        }
+    }
+
     private func configure() -> (camera: AVCaptureDevice?, problem: String?) {
         guard
             let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
@@ -44,16 +71,105 @@ final class Capture: NSObject, @unchecked Sendable {
         do {
             let video = try AVCaptureDeviceInput(device: camera)
             let audio = try AVCaptureDeviceInput(device: mic)
-            guard session.canAddInput(video), session.canAddInput(audio) else {
+            guard session.canAddInput(video), session.canAddInput(audio), session.canAddOutput(movie) else {
                 return (nil, "The camera could not be added to the session.")
             }
             session.addInput(video)
             session.addInput(audio)
+            session.addOutput(movie)
         } catch {
             return (nil, error.localizedDescription)
         }
+        if let connection = movie.connection(with: .video), connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = true
+        }
         configured = true
         return (camera, nil)
+    }
+
+    private func reconcile() {
+        switch desired {
+        case .idle:
+            if movie.isRecording || movie.isRecordingPaused {
+                mark(.stop)
+                active = nil
+                movie.stopRecording()
+            }
+        case .paused:
+            if movie.isRecording, !movie.isRecordingPaused {
+                mark(.pause)
+                movie.pauseRecording()
+            }
+        case .recording:
+            if movie.isRecordingPaused {
+                mark(.resume)
+                movie.resumeRecording()
+            } else if !movie.isRecording, !opening {
+                start()
+            }
+        }
+    }
+
+    private func start() {
+        guard configured else {
+            giveUp("The camera is not ready.")
+            return
+        }
+        guard
+            let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        else {
+            giveUp("This device could not find its Documents folder.")
+            return
+        }
+        let folder = TakeFiles.folder(in: documents)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        } catch {
+            giveUp("This device could not create the Takes folder.")
+            return
+        }
+        if let connection = movie.connection(with: .video), connection.isVideoRotationAngleSupported(angle) {
+            connection.videoRotationAngle = angle
+        }
+        let id = UUID().uuidString
+        var log = TakeLog()
+        log.record(.start, mediaSec: 0)
+        takes[id] = (folder, log)
+        active = id
+        opening = true
+        movie.startRecording(to: folder.appendingPathComponent(TakeFiles.movieName(id)), recordingDelegate: self)
+    }
+
+    private func mark(_ command: SessionCommand) {
+        guard let active else {
+            return
+        }
+        takes[active]?.log.record(command, mediaSec: movie.recordedDuration.seconds)
+    }
+
+    /// Writes `Takes/<id>.json` for a finished movie and returns what was saved.
+    private func saveSidecar(id: String, finalSec: Double) -> String {
+        guard var take = takes.removeValue(forKey: id) else {
+            return "Saved Takes/\(TakeFiles.movieName(id)). The take log was lost."
+        }
+        take.log.record(.stop, mediaSec: finalSec)
+        do {
+            try TakeFiles.write(TakeSidecar(id: id, events: take.log.events), in: take.folder)
+            return "Saved Takes/\(TakeFiles.movieName(id)) and Takes/\(TakeFiles.sidecarName(id))"
+        } catch {
+            return "Saved Takes/\(TakeFiles.movieName(id)). The sidecar could not be written."
+        }
+    }
+
+    private func giveUp(_ reason: String) {
+        report(reason)
+        desired = .idle
+        onEnded?()
+    }
+
+    private func report(_ text: String) {
+        onStatus?(text)
     }
 
     private static func access(_ media: AVMediaType) async -> Bool {
@@ -67,5 +183,50 @@ final class Capture: NSObject, @unchecked Sendable {
         default:
             return false
         }
+    }
+
+    func fileOutput(
+        _ output: AVCaptureFileOutput,
+        didStartRecordingTo fileURL: URL,
+        from connections: [AVCaptureConnection]
+    ) {
+        queue.async {
+            self.opening = false
+            self.reconcile()
+        }
+    }
+
+    func fileOutput(
+        _ output: AVCaptureFileOutput,
+        didFinishRecordingTo outputFileURL: URL,
+        from connections: [AVCaptureConnection],
+        error: Error?
+    ) {
+        let id = outputFileURL.deletingPathExtension().lastPathComponent
+        let finalSec = output.recordedDuration.seconds
+        queue.async {
+            self.opening = false
+            if self.active == id {
+                self.active = nil
+            }
+            let ok = Self.finished(error)
+            let saved = ok ? self.saveSidecar(id: id, finalSec: finalSec) : nil
+            if !ok {
+                self.takes[id] = nil
+            }
+            if let saved, self.desired == .idle {
+                self.report(saved)
+                return
+            }
+            self.giveUp(saved.map { "The recording stopped. \($0)" } ?? "The recording failed.")
+        }
+    }
+
+    private static func finished(_ error: Error?) -> Bool {
+        guard let error else {
+            return true
+        }
+        let info = (error as NSError).userInfo
+        return (info[AVErrorRecordingSuccessfullyFinishedKey] as? Bool) == true
     }
 }
