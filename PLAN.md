@@ -1,50 +1,50 @@
 # Smart Teleprompter — PLAN
 
-Status: LOCKED. Freeman locked this plan in chat on 2026-11-03.
+Status: LOCKED. Freeman locked this plan in chat on 2026-11-04. Supersedes the 2026-11-03 two-device Multipeer plan.
 
 ## Product
 
-Two apps stay linked over MultipeerConnectivity. The service type is `smartprompt`. The iPad runs the teleprompter UI. A thin iPhone app is the companion camera. The product is not an iPad-only app. It does not hand recording to Apple's Camera app. The iPhone app uses the built-in camera hardware through AVFoundation. Audio follows the iOS route, so a DJI mic is used when it is plugged in or connected.
+One native app on iPhone and iPad (universal). The teleprompter is text overlaid on the live camera preview while recording. There is no second device and no Multipeer pairing. Recording uses the device camera through AVFoundation (not Apple's Camera app). Audio follows the iOS route, so a DJI mic is used when it is plugged in or connected.
 
-## Take controls (mirrored)
+## Take controls
 
-Start, Pause, Resume, and Stop exist on both the iPad and the iPhone. Either device can send any of those four. The recording and the teleprompter stay in sync. Pause on either device freezes the prompt and the video together. Resume on either device continues both.
+Start, Pause, Resume, and Stop live on this device. Pause freezes the prompt and the video together. Resume continues both.
 
 ## While rolling (smart follow)
 
-The video keeps rolling until someone hits Pause. On-device speech recognition runs on the iPhone and drives the prompt on the iPad. The prompt holds when speech pauses. It follows when speech resumes. If the reader speaks an earlier line again, the prompt jumps back to that line. Minor wording differences still match. A manual tap can also jump back. Pause from either device freezes the prompt with the video. Resume continues both.
+The video keeps rolling until Pause. On-device speech recognition on this same device drives the overlay. The prompt holds when speech pauses. It follows when speech resumes. If the reader speaks an earlier line again, the prompt jumps back. Minor wording differences still match. A manual tap can also jump back.
 
 ## Output
 
-On Stop, the iPhone saves `Takes/<id>.mov` and `Takes/<id>.json`. The sidecar is option C. It stores the full script and the timeline events. Those events cover start and stop, pause and resume, advance, hold, and jump-back. Each event has `tMediaSec` on the movie timeline, the recognized spoken text, and the script position.
+On Stop, save `Takes/<id>.mov` and `Takes/<id>.json`. The sidecar stores the full script and timeline events: start/stop, pause/resume, advance, hold, jump-back. Each event has `tMediaSec` on the movie timeline, recognized spoken text, and script position.
 
 ## Non-goals v1
 
-Auto-edit, B-roll generation, an NLE plugin, accounts, cloud sync, and monetization are out of v1.
+Auto-edit, B-roll generation, an NLE plugin, accounts, cloud sync, monetization, and any second-device / Multipeer / mirrored-control design are out of v1.
 
 ## Architecture
 
-`TeleprompterCore` is the shared package. `SmartTeleprompterPad` is the iPad app. `SmartTeleprompterPhone` is the iPhone app. The iPhone owns capture, on-device speech recognition, and the file and sidecar write, and it syncs those events to the iPad. The iPad owns the script UI, the follow display, and the mirrored controls.
+One app target (universal iPhone + iPad) plus shared core as needed. This device owns capture, on-device speech recognition, overlay UI, controls, and the file/sidecar write. Delete or stop expanding Multipeer and the Pad/Phone split from the old plan.
 
 ## Build slices
 
-1. Pair the devices, and mirror Start, Pause, Resume, and Stop.
-2. Save the video and a basic JSON sidecar for those controls.
-3. Add iPhone speech recognition, and fuzzy follow, hold, and jump-back on the iPad.
+1. Single-app shell: camera preview, overlay script, Start/Pause/Resume/Stop.
+2. Save video and a basic JSON sidecar for those controls.
+3. On-device speech recognition with fuzzy follow, hold, and jump-back.
 4. Extend the sidecar with spoken text and script positions.
-5. Device polish, and a proof that a connected DJI mic is the recorded audio route.
+5. Device polish, and proof that a connected DJI mic is the recorded audio route.
 6. TestFlight only after Freeman says to ship.
 
-Each slice goes implement, then QA, then a draft pull request, then Freeman merges. Shipping is separate from merge.
+Each slice goes implement, then QA, then a draft pull request, then Freeman merges — unless Freeman orders a different gate. Shipping is separate from merge.
 
 ## Open
 
-- How a dropped link mid-take recovers.
 - Whether an empty script allows Start, or Start stays blocked.
+- Overlay readability (size, contrast, safe areas) defaults.
 
-## Existing scaffold
+## Existing code
 
-Early code on `main` is an unverified demo. Do not treat it as shipped. Do not expand product code until this plan is locked.
+`main` at Slice 2 (two-device Multipeer + take sidecar) is obsolete for product shape. Reuse Core take/sidecar/record pieces where they fit; do not treat Pad/Phone Multipeer as the product path. Prefer a clean single-app rebuild over bolting overlay onto the pair flow.
 
 ## Lock rule
 
