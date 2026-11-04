@@ -6,6 +6,10 @@ Status: LOCKED. Freeman locked this plan in chat on 2026-11-04. Supersedes the 2
 
 One native app on iPhone and iPad (universal). The teleprompter is text overlaid on the live camera preview while recording. There is no second device and no Multipeer pairing. Recording uses the device camera through AVFoundation (not Apple's Camera app). Audio follows the iOS route, so a DJI mic is used when it is plugged in or connected.
 
+Display name: Smart Teleprompter (with a space). Bundle/display name and all user-facing strings use that; avoid SmartTeleprompter in UI.
+
+App icon: pending asset from PM. Slice 1 includes a proper iOS AppIcon asset catalog for the universal app.
+
 ## Take controls
 
 Start, Pause, Resume, and Stop live on this device. Pause freezes the prompt and the video together. Resume continues both.
@@ -28,7 +32,7 @@ One app target (universal iPhone + iPad) plus shared core as needed. This device
 
 ## Build slices
 
-1. Single-app shell: camera preview, overlay script, Start/Pause/Resume/Stop.
+1. Single-app shell: camera preview, overlay script, Start/Pause/Resume/Stop, and the AppIcon asset catalog (icon asset pending from PM).
 2. Save video and a basic JSON sidecar for those controls.
 3. On-device speech recognition with fuzzy follow, hold, and jump-back.
 4. Extend the sidecar with spoken text and script positions.
