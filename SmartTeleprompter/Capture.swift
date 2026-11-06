@@ -14,6 +14,26 @@ struct SavedTake: Equatable, Sendable {
     let sidecarSaved: Bool
 }
 
+/// What happened to the camera or a take, for the status line. The screen words it
+/// in the app's language.
+enum CaptureNotice: Equatable, Sendable {
+    case cameraAccessOff
+    case noFrontCamera
+    case noMicrophone
+    case cameraNotAdded
+    /// An error iOS described, already in the iPhone's language.
+    case system(String)
+    case cameraNotReady
+    case noDocuments
+    case folderNotCreated(String)
+    case recordingFailed
+    case saving(take: String)
+    /// `unexpected` when the movie stopped without Stop.
+    case saved(SavedTake, unexpected: Bool)
+    case deleted
+    case deleteFailed(take: String)
+}
+
 /// Owns the capture session and the movie file. Every session change runs on `queue`.
 final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAudioDataOutputSampleBufferDelegate,
     @unchecked Sendable {
@@ -57,7 +77,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
     /// Takes the user threw away with the bin. Their movie is deleted when it finishes,
     /// and no sidecar is written.
     private var discarded: Set<String> = []
-    private var onStatus: (@Sendable (String) -> Void)?
+    private var onStatus: (@Sendable (CaptureNotice) -> Void)?
     private var onEnded: (@Sendable () -> Void)?
     private var onSettled: (@Sendable (SavedTake?) -> Void)?
 
@@ -79,7 +99,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
     /// `settled` fires exactly once per take that Start began, when nothing more will happen to it:
     /// with the saved take, or nil when it was deleted by the bin or failed. Start stays blocked until then.
     func bind(
-        status: @escaping @Sendable (String) -> Void,
+        status: @escaping @Sendable (CaptureNotice) -> Void,
         ended: @escaping @Sendable () -> Void,
         settled: @escaping @Sendable (SavedTake?) -> Void
     ) {
@@ -93,13 +113,13 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
     /// Asks for the camera and the microphone, builds the session, and starts it.
     /// Returns the front camera when the session is ready, or why it is not,
     /// and whether speech recognition can hear the session's microphone.
-    func prepare() async -> (camera: AVCaptureDevice?, problem: String?, hearsSpeech: Bool) {
+    func prepare() async -> (camera: AVCaptureDevice?, problem: CaptureNotice?, hearsSpeech: Bool) {
         let video = await Self.access(.video)
         let audio = await Self.access(.audio)
         return await withCheckedContinuation { cont in
             queue.async {
                 guard video && audio else {
-                    cont.resume(returning: (nil, "Camera and microphone access is off. Turn both on in Settings.", false))
+                    cont.resume(returning: (nil, .cameraAccessOff, false))
                     return
                 }
                 let result = self.configure()
@@ -160,17 +180,17 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         }
     }
 
-    private func configure() -> (camera: AVCaptureDevice?, problem: String?) {
+    private func configure() -> (camera: AVCaptureDevice?, problem: CaptureNotice?) {
         guard
             let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
         else {
-            return (nil, "This device has no front camera. The simulator often has none.")
+            return (nil, .noFrontCamera)
         }
         if configured {
             return (camera, nil)
         }
         guard let mic = AVCaptureDevice.default(for: .audio) else {
-            return (nil, "This device has no microphone.")
+            return (nil, .noMicrophone)
         }
         // The app owns the audio session so a Bluetooth or USB mic (for example a DJI
         // receiver) stays the route. The capture session records whatever that route is.
@@ -183,7 +203,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
             let video = try AVCaptureDeviceInput(device: camera)
             let audio = try AVCaptureDeviceInput(device: mic)
             guard session.canAddInput(video), session.canAddInput(audio), session.canAddOutput(movie) else {
-                return (nil, "The camera could not be added to the session.")
+                return (nil, .cameraNotAdded)
             }
             session.addInput(video)
             session.addInput(audio)
@@ -196,7 +216,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
                 tapsAudio = true
             }
         } catch {
-            return (nil, error.localizedDescription)
+            return (nil, .system(error.localizedDescription))
         }
         if let connection = movie.connection(with: .video) {
             if connection.isVideoMirroringSupported {
@@ -242,13 +262,13 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
 
     private func start() {
         guard configured else {
-            giveUp("The camera is not ready.")
+            giveUp(.cameraNotReady)
             return
         }
         guard
             let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
         else {
-            giveUp("This device could not find its Documents folder.")
+            giveUp(.noDocuments)
             return
         }
         // The folder is the day Start was tapped, so a take that runs past midnight stays together.
@@ -259,7 +279,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             existing = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         } catch {
-            giveUp("This device could not create the \(folder.lastPathComponent) folder.")
+            giveUp(.folderNotCreated(folder.lastPathComponent))
             return
         }
         if let connection = movie.connection(with: .video), connection.isVideoRotationAngleSupported(angle) {
@@ -396,22 +416,16 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         takes[active]?.anchors.append((pts, media))
     }
 
-    private static func describe(_ saved: SavedTake) -> String {
-        let mic = saved.mic.map { " Mic: \($0)." } ?? ""
-        let log = saved.sidecarSaved ? "" : " The take log could not be written."
-        return "Saved \(saved.take) in \(saved.folderName).\(mic)\(log)"
-    }
-
     /// The take could not start or its movie failed: back to idle with nothing saved.
-    private func giveUp(_ reason: String) {
+    private func giveUp(_ reason: CaptureNotice) {
         report(reason)
         desired = .idle
         onEnded?()
         onSettled?(nil)
     }
 
-    private func report(_ text: String) {
-        onStatus?(text)
+    private func report(_ notice: CaptureNotice) {
+        onStatus?(notice)
     }
 
     private static func access(_ media: AVMediaType) async -> Bool {
@@ -483,7 +497,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
             guard ok else {
                 self.takes[key] = nil
                 self.listener.abandon()
-                self.giveUp("The recording failed.")
+                self.giveUp(.recordingFailed)
                 return
             }
             // A movie that ended without Stop, for example on a full disk: back to idle now,
@@ -495,7 +509,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
             }
             // The recognizer delivers the last sentence's words a moment after Stop.
             // Start stays blocked until `settled`, so the wait cannot overlap the next take.
-            self.report("Saving \(outputFileURL.deletingPathExtension().lastPathComponent)…")
+            self.report(.saving(take: outputFileURL.deletingPathExtension().lastPathComponent))
             self.listener.drain(timeout: 1.5) {
                 self.queue.async {
                     self.finishSave(outputFileURL, finalSec: finalSec, unexpected: unexpected)
@@ -506,7 +520,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
 
     private func finishSave(_ movieURL: URL, finalSec: Double, unexpected: Bool) {
         let saved = saveSidecar(at: movieURL, finalSec: finalSec)
-        report((unexpected ? "The recording stopped. " : "") + Self.describe(saved))
+        report(.saved(saved, unexpected: unexpected))
         onSettled?(saved)
     }
 
@@ -528,7 +542,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
             try? files.removeItem(at: folder)
         }
         let name = movieURL.deletingPathExtension().lastPathComponent
-        report(failed ? "\(name) could not be fully deleted. Remove it in Files." : "Take deleted.")
+        report(failed ? .deleteFailed(take: name) : .deleted)
         onSettled?(nil)
     }
 

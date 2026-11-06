@@ -63,6 +63,17 @@ final class CJKTests: XCTestCase {
         XCTAssertEqual(script.line(at: 3), 1)
     }
 
+    func testFollowerFollowsAScriptThatMixesCantoneseAndEnglish() {
+        let script = Script("今日講下 iPhone 嘅 camera。")
+        var follower = ScriptFollower(script: script)
+        var t = 0.0
+        for heard in ["今日", "今日讲下", "今日讲下iPhone", "今日讲下iPhone嘅", "今日讲下iPhone嘅camera"] {
+            t += 0.5
+            _ = follower.hear(heard, at: t)
+        }
+        XCTAssertEqual(follower.cursor, script.words.count)
+    }
+
     func testFollowerJumpsBackWhenAnEarlierChineseLineIsReadAgain() {
         let script = Script("大家好。歡迎收看我的頻道。")
         var follower = ScriptFollower(script: script)

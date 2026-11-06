@@ -23,11 +23,11 @@ struct PrompterScreen: View {
                 VStack(spacing: 10) {
                     // Grows only while paused, to fit the PAUSED badge under the timer, so the
                     // script stays close to the lens while recording.
-                    DurationPill(seconds: model.elapsedSeconds, phase: model.phase)
+                    DurationPill(seconds: model.elapsedSeconds, phase: model.phase, text: model.text)
                         .frame(height: model.phase == .paused ? 68 : 34, alignment: .top)
                     if scriptCollapsed {
                         chipRow {
-                            CollapsedChip(title: "Script", systemImage: "text.alignleft") {
+                            CollapsedChip(title: model.text.script, label: model.text.showScript, systemImage: "text.alignleft") {
                                 scriptCollapsed = false
                             }
                         }
@@ -36,20 +36,21 @@ struct PrompterScreen: View {
                             script: model.script,
                             cursor: model.cursor,
                             onTapLine: model.jump(toLine:),
+                            text: model.text,
                             fontSize: CGFloat(fontSize),
                             height: promptHeight
                         )
                         .frame(height: promptHeight)
                         .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
                         .overlay(alignment: .topTrailing) {
-                            CollapseButton(label: "Collapse script") { scriptCollapsed = true }
+                            CollapseButton(label: model.text.collapseScript) { scriptCollapsed = true }
                                 .padding(8)
                         }
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                     if statusCollapsed {
                         chipRow {
-                            CollapsedChip(title: "Status", systemImage: nil, dot: PhaseBadge.color(model.phase)) {
+                            CollapsedChip(title: model.text.status, label: model.text.showStatus, systemImage: nil, dot: PhaseBadge.color(model.phase)) {
                                 statusCollapsed = false
                             }
                         }
@@ -70,12 +71,12 @@ struct PrompterScreen: View {
             }
             .overlay(alignment: .top) {
                 if let busy = model.busy {
-                    BusyToast(busy: busy)
+                    BusyToast(title: model.text.busy(busy))
                         .padding(.top, 52)
                         .padding(.horizontal, 16)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 } else if let saved = model.lastSaved {
-                    SavedToast(saved: saved) {
+                    SavedToast(saved: saved, text: model.text) {
                         model.openInFiles(saved.folderURL)
                         model.dismissSaved()
                     }
@@ -100,7 +101,7 @@ struct PrompterScreen: View {
             await model.prepare()
         }
         .sheet(isPresented: $editing) {
-            ScriptEditor(text: model.script.text) { model.setScript($0) }
+            ScriptEditor(text: model.script.text, ui: model.text) { model.setScript($0) }
         }
     }
 
@@ -115,18 +116,18 @@ struct PrompterScreen: View {
     private var statusPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                PhaseBadge(phase: model.phase)
-                Text(model.status)
+                PhaseBadge(phase: model.phase, title: model.text.phase(model.phase))
+                Text(model.text.status(model.status))
                     .font(.footnote)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                CollapseButton(label: "Collapse status") { statusCollapsed = true }
+                CollapseButton(label: model.text.collapseStatus) { statusCollapsed = true }
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
             }
             if case .pace(let reason) = model.mode {
                 // Voice follow is off: show the whole reason and fix, in red, so it is not missed.
                 Label {
-                    Text("Fixed pace. \(reason)")
+                    Text(model.text.pace(reason, language: model.language))
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -138,14 +139,14 @@ struct PrompterScreen: View {
                 .background(Self.warning.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Self.warning.opacity(0.6), lineWidth: 1))
             } else if model.phase == .recording, model.holding {
-                Text("Holding until you speak")
+                Text(model.text.holding)
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.75))
             }
             HStack(alignment: .top, spacing: 8) {
-                MicLabel(input: model.input)
+                MicLabel(input: model.input, text: model.text)
                 Menu {
-                    Picker("Language", selection: Binding(
+                    Picker(model.text.language, selection: Binding(
                         get: { model.language },
                         set: { model.setLanguage($0) }
                     )) {
@@ -161,7 +162,7 @@ struct PrompterScreen: View {
                         .background(.white.opacity(0.15), in: Capsule())
                 }
                 .disabled(model.phase != .idle)
-                .accessibilityLabel("Speech language: \(model.language.title)")
+                .accessibilityLabel(model.text.speechLanguage(model.language.title))
             }
             HStack(spacing: 8) {
                 Button {
@@ -171,7 +172,7 @@ struct PrompterScreen: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(fontSize <= Self.fontRange.lowerBound)
-                .accessibilityLabel("Smaller text")
+                .accessibilityLabel(model.text.smallerText)
                 Button {
                     fontSize = min(Self.fontRange.upperBound, fontSize + Self.fontStep)
                 } label: {
@@ -179,7 +180,7 @@ struct PrompterScreen: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(fontSize >= Self.fontRange.upperBound)
-                .accessibilityLabel("Larger text")
+                .accessibilityLabel(model.text.largerText)
                 Spacer(minLength: 8)
                 Button {
                     model.openTodayFolder()
@@ -187,8 +188,8 @@ struct PrompterScreen: View {
                     Image(systemName: "folder")
                 }
                 .buttonStyle(.bordered)
-                .accessibilityLabel("Open today's takes in Files")
-                Button("Script") {
+                .accessibilityLabel(model.text.openTodayFolder)
+                Button(model.text.script) {
                     editing = true
                 }
                 .buttonStyle(.bordered)
@@ -221,6 +222,8 @@ struct CollapseButton: View {
 /// What a folded panel becomes: a capsule on the right edge that opens it again.
 struct CollapsedChip: View {
     let title: String
+    /// The accessibility label, such as "Show script".
+    let label: String
     let systemImage: String?
     var dot: Color?
     let action: () -> Void
@@ -244,7 +247,7 @@ struct CollapsedChip: View {
             .background(.black.opacity(0.6), in: Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Show \(title.lowercased())")
+        .accessibilityLabel(label)
     }
 }
 
@@ -252,6 +255,7 @@ struct CollapsedChip: View {
 struct DurationPill: View {
     let seconds: Int
     let phase: SessionPhase
+    let text: UIText
 
     static let red = Color(red: 1, green: 0.23, blue: 0.19)
 
@@ -270,7 +274,7 @@ struct DurationPill: View {
                 // Floats under the timer so nothing below moves when you pause.
                 .overlay(alignment: .top) {
                     if paused {
-                        Text("PAUSED")
+                        Text(text.pausedBadge)
                             .font(.system(size: 17, weight: .medium))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
@@ -281,7 +285,7 @@ struct DurationPill: View {
                             .transition(.opacity)
                     }
                 }
-                .accessibilityLabel(paused ? "Paused at \(seconds) seconds" : "Recorded \(seconds) seconds")
+                .accessibilityLabel(paused ? text.pausedAt(seconds) : text.recorded(seconds))
                 .transition(.opacity)
                 .animation(.easeInOut(duration: 0.2), value: paused)
         }
@@ -318,7 +322,7 @@ struct RecordControls: View {
             .buttonStyle(.plain)
             .disabled(!model.canSend(main))
             .opacity(model.canSend(main) ? 1 : 0.45)
-            .accessibilityLabel(rolling ? "Stop" : "Start recording")
+            .accessibilityLabel(rolling ? model.text.stop : model.text.startRecording)
 
             if rolling {
                 HStack {
@@ -367,14 +371,14 @@ struct RecordControls: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Delete this take")
-        .confirmationDialog("Delete this take?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete Take", role: .destructive) {
+        .accessibilityLabel(model.text.deleteThisTake)
+        .confirmationDialog(model.text.deleteQuestion, isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button(model.text.deleteTake, role: .destructive) {
                 model.discardTake()
             }
-            Button("Keep Recording", role: .cancel) {}
+            Button(model.text.keepRecording, role: .cancel) {}
         } message: {
-            Text("The video and its JSON are deleted. This cannot be undone.")
+            Text(model.text.deleteWarning)
         }
         .onChange(of: model.phase) { _, phase in
             if phase == .idle {
@@ -402,19 +406,19 @@ struct RecordControls: View {
         }
         .buttonStyle(.plain)
         .disabled(!model.canSend(command))
-        .accessibilityLabel(paused ? "Resume" : "Pause")
+        .accessibilityLabel(paused ? model.text.resume : model.text.pause)
     }
 }
 
 /// Shown from Stop until the take is saved or deleted. Record stays off meanwhile.
 struct BusyToast: View {
-    let busy: Busy
+    let title: String
 
     var body: some View {
         HStack(spacing: 10) {
             ProgressView()
                 .tint(.white)
-            Text(busy == .saving ? "Saving take…" : "Deleting take…")
+            Text(title)
                 .font(.subheadline.weight(.semibold))
             Spacer(minLength: 0)
         }
@@ -430,6 +434,7 @@ struct BusyToast: View {
 /// Shown for a few seconds after a take is saved: which take and where. Tap to open the folder.
 struct SavedToast: View {
     let saved: SavedTake
+    let text: UIText
     let open: () -> Void
 
     var body: some View {
@@ -439,9 +444,9 @@ struct SavedToast: View {
                     .foregroundStyle(saved.sidecarSaved ? .green : .yellow)
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Saved as \(saved.take) in \(saved.folderName)")
+                    Text(text.savedAs(saved))
                         .font(.subheadline.weight(.semibold))
-                    Text(saved.sidecarSaved ? "Tap to open the folder" : "The take log could not be written")
+                    Text(saved.sidecarSaved ? text.tapToOpenFolder : text.logNotWritten)
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.75))
                 }
@@ -455,7 +460,7 @@ struct SavedToast: View {
             .environment(\.colorScheme, .dark)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Saved as \(saved.take) in \(saved.folderName). Open the folder.")
+        .accessibilityLabel(text.savedAs(saved) + (text.lang == .english ? ". " : "。") + text.openFolder)
     }
 }
 
@@ -464,6 +469,7 @@ struct PromptOverlay: View {
     let script: Script
     let cursor: Int
     let onTapLine: (Int) -> Void
+    let text: UIText
     var fontSize: CGFloat = 30
     /// The visible height, so the last line can still scroll up to the reading spot.
     var height: CGFloat = 300
@@ -480,7 +486,7 @@ struct PromptOverlay: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: fontSize * 0.45) {
                     if script.isEmpty {
-                        Text("Tap Script to write what you will say.")
+                        Text(text.emptyScriptHint)
                             .font(.system(size: fontSize, weight: .medium))
                             .foregroundStyle(.white.opacity(0.7))
                     }
@@ -510,7 +516,7 @@ struct PromptOverlay: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Script")
+        .accessibilityLabel(text.script)
     }
 
     private func line(_ index: Int, current: Int) -> Text {
@@ -536,27 +542,29 @@ struct PromptOverlay: View {
 /// Shows which microphone the movie records from. Green when it is external, such as a DJI mic.
 struct MicLabel: View {
     let input: AudioInput?
+    let text: UIText
 
     var body: some View {
-        Label(input.map { "Mic: \($0.label)" } ?? "Mic: none", systemImage: "mic.fill")
+        Label(text.mic(input?.label), systemImage: "mic.fill")
             .font(.caption.weight(.semibold))
             .foregroundStyle(input?.isExternal == true ? Color.green : Color.white.opacity(0.75))
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel(input.map { "Recording from \($0.name)" } ?? "No microphone")
+            .accessibilityLabel(text.micAccessibility(input?.name))
     }
 }
 
 struct PhaseBadge: View {
     let phase: SessionPhase
+    let title: String
 
     var body: some View {
         HStack(spacing: 6) {
             Circle()
                 .fill(color)
                 .frame(width: 10, height: 10)
-            Text(phase.label)
+            Text(title)
                 .font(.footnote.weight(.semibold))
         }
     }
@@ -579,6 +587,7 @@ struct PhaseBadge: View {
 
 struct ScriptEditor: View {
     @State var text: String
+    let ui: UIText
     let save: (String) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -587,14 +596,14 @@ struct ScriptEditor: View {
             TextEditor(text: $text)
                 .font(.body)
                 .padding(.horizontal, 12)
-                .navigationTitle("Script")
+                .navigationTitle(ui.script)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+                        Button(ui.cancel) { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") {
+                        Button(ui.done) {
                             save(text)
                             dismiss()
                         }

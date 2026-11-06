@@ -69,10 +69,44 @@ enum SpeechLanguage: String, CaseIterable, Identifiable {
     }
 }
 
+extension SpeechLanguage {
+    /// The language of the app's own text while this one is picked.
+    var ui: UILanguage {
+        switch self {
+        case .english:
+            .english
+        case .cantonese, .mandarinTraditional:
+            .traditional
+        case .mandarinSimplified:
+            .simplified
+        }
+    }
+}
+
+/// Why the prompt moves at a fixed pace instead of following your voice.
+enum PaceReason: Equatable {
+    case checking
+    case speechOff
+    case micNotShared
+    case speech(SpeechProblem)
+}
+
 /// How the prompt moves while rolling.
 enum FollowMode: Equatable {
     case voice
-    case pace(reason: String)
+    case pace(PaceReason)
+}
+
+/// The status line. Kept as a value so it rewords itself when the language changes.
+enum Status: Equatable {
+    case startingCamera
+    case ready
+    case listening(SpeechLanguage)
+    case phase(SessionPhase)
+    case deletingTake
+    case writeScriptFirst
+    case openFilesManually
+    case capture(CaptureNotice)
 }
 
 /// What the app is finishing after a take stopped. Start waits until it is done.
@@ -88,10 +122,10 @@ enum Busy: Equatable {
 final class PrompterModel: ObservableObject {
     @Published private(set) var phase = SessionPhase.idle
     @Published private(set) var cursor = 0
-    @Published private(set) var status = "Starting the camera."
+    @Published private(set) var status = Status.startingCamera
     @Published private(set) var script: Script
     @Published private(set) var cameraReady = false
-    @Published private(set) var mode = FollowMode.pace(reason: "Checking speech recognition.")
+    @Published private(set) var mode = FollowMode.pace(.checking)
     @Published private(set) var holding = false
     @Published private(set) var input: AudioInput?
     /// Whole seconds in the movie so far. Paused time is not counted, as in the saved file.
@@ -124,20 +158,23 @@ final class PrompterModel: ObservableObject {
     private var hearsSpeech = false
 
     init() {
-        let script = Script(UserDefaults.standard.string(forKey: Self.scriptKey) ?? Script.placeholder)
-        self.script = script
-        follower = ScriptFollower(script: script)
         let language = UserDefaults.standard.string(forKey: Self.languageKey).flatMap(SpeechLanguage.init(rawValue:))
             ?? .deviceDefault
         self.language = language
+        // With no script of your own, the starter script in the app's language.
+        let saved = UserDefaults.standard.string(forKey: Self.scriptKey).flatMap { UIText.isStarterScript($0) ? nil : $0 }
+        let script = Script(saved ?? UIText(language.ui).starterScript)
+        self.script = script
+        follower = ScriptFollower(script: script)
         let listener = Listener(locale: language.locale)
+        listener.setHints(Self.hints(for: script))
         self.listener = listener
         capture = Capture(listener: listener)
         preview.session = capture.session
         capture.bind(
-            status: { [weak self] text in
+            status: { [weak self] notice in
                 Task { @MainActor in
-                    self?.status = text
+                    self?.status = .capture(notice)
                 }
             },
             ended: { [weak self] in
@@ -165,6 +202,32 @@ final class PrompterModel: ObservableObject {
         mode == .voice
     }
 
+    /// The app's text in the language picked.
+    var text: UIText {
+        UIText(language.ui)
+    }
+
+    /// The script's words with Latin letters, such as the English in a Cantonese script, for the
+    /// recognizer to listen out for. Apple suggests no more than 100.
+    private static func hints(for script: Script) -> [String] {
+        var seen = Set<String>()
+        var hints: [String] = []
+        for word in script.words {
+            let trimmed = word.text.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+            guard
+                trimmed.unicodeScalars.contains(where: { $0.isASCII && CharacterSet.letters.contains($0) }),
+                seen.insert(trimmed.lowercased()).inserted
+            else {
+                continue
+            }
+            hints.append(trimmed)
+            if hints.count == 100 {
+                break
+            }
+        }
+        return hints
+    }
+
     func prepare() async {
         guard ticker == nil else {
             return
@@ -173,10 +236,10 @@ final class PrompterModel: ObservableObject {
         if let camera = result.camera {
             rotation.track(camera, preview: preview)
             cameraReady = true
-            status = "Ready"
+            status = .ready
         } else {
             cameraReady = false
-            status = result.problem ?? "The camera is not ready."
+            status = .capture(result.problem ?? .cameraNotReady)
         }
         speechAllowed = await Listener.authorize()
         hearsSpeech = result.hearsSpeech
@@ -202,11 +265,11 @@ final class PrompterModel: ObservableObject {
     /// Voice follow when speech is allowed, hears the session's mic, and the language is on this device.
     private func refreshMode() {
         if !speechAllowed {
-            mode = .pace(reason: "Speech recognition is off in Settings.")
+            mode = .pace(.speechOff)
         } else if !hearsSpeech {
-            mode = .pace(reason: "The camera session cannot share its microphone with speech recognition.")
+            mode = .pace(.micNotShared)
         } else if let problem = listener.problem {
-            mode = .pace(reason: problem)
+            mode = .pace(.speech(problem))
         } else {
             mode = .voice
         }
@@ -221,7 +284,11 @@ final class PrompterModel: ObservableObject {
         UserDefaults.standard.set(next.rawValue, forKey: Self.languageKey)
         listener.setLocale(next.locale)
         refreshMode()
-        status = mode == .voice ? "Listening for \(next.title)." : "Ready"
+        status = mode == .voice ? .listening(next) : .ready
+        // The starter script follows the language; your own script never changes.
+        if UIText.isStarterScript(script.text) {
+            useScript(Script(text.starterScript))
+        }
     }
 
     /// Reads the active microphone, shows it, logs it, and stamps it on the take.
@@ -239,10 +306,20 @@ final class PrompterModel: ObservableObject {
         guard phase == .idle else {
             return
         }
-        script = Script(text)
-        follower = ScriptFollower(script: script)
+        useScript(Script(text))
+        // A starter script is not saved, so it keeps following the language.
+        if UIText.isStarterScript(text) {
+            UserDefaults.standard.removeObject(forKey: Self.scriptKey)
+        } else {
+            UserDefaults.standard.set(text, forKey: Self.scriptKey)
+        }
+    }
+
+    private func useScript(_ next: Script) {
+        script = next
+        follower = ScriptFollower(script: next)
         cursor = 0
-        UserDefaults.standard.set(text, forKey: Self.scriptKey)
+        listener.setHints(Self.hints(for: next))
     }
 
     func canSend(_ command: SessionCommand) -> Bool {
@@ -260,7 +337,7 @@ final class PrompterModel: ObservableObject {
         let restore = startCursor
         send(.stop, discard: true)
         cursor = restore
-        status = "Deleting the take."
+        status = .deletingTake
     }
 
     func send(_ command: SessionCommand, discard: Bool = false) {
@@ -270,7 +347,7 @@ final class PrompterModel: ObservableObject {
         }
         if command == .start {
             guard script.canStart else {
-                status = "Write a script first. Tap Script."
+                status = .writeScriptFirst
                 return
             }
             guard cameraReady, busy == nil else {
@@ -286,7 +363,7 @@ final class PrompterModel: ObservableObject {
         phase = next
         lastTick = nil
         holding = false
-        status = next.label
+        status = .phase(next)
         UIApplication.shared.isIdleTimerDisabled = next != .idle
         capture.follow(next, angle: rotation.captureAngle, script: script, position: cursor, discard: discard)
         listen(next)
@@ -387,7 +464,7 @@ final class PrompterModel: ObservableObject {
                 return
             }
             MainActor.assumeIsolated {
-                self?.status = "Open the Files app: On My iPhone > Smart Teleprompter."
+                self?.status = .openFilesManually
             }
         }
     }

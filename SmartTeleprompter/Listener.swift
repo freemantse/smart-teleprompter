@@ -10,11 +10,22 @@ struct HeardSegment: Sendable {
     let confidence: Double
 }
 
+/// Why on-device speech recognition cannot run.
+enum SpeechProblem: Equatable, Sendable {
+    /// iOS has no recognizer for the language.
+    case unsupported
+    /// The language's on-device model is not on this iPhone yet.
+    case notOnDevice
+    /// The recognizer exists but is not available right now.
+    case unavailable
+}
+
 /// On-device speech recognition fed with the capture session's own audio,
 /// so it hears the same microphone the movie records.
 final class Listener: @unchecked Sendable {
     private var recognizer: SFSpeechRecognizer?
     private let lock = NSLock()
+    private var hints: [String] = []
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var generation = 0
@@ -76,21 +87,28 @@ final class Listener: @unchecked Sendable {
     }
 
     /// Why voice follow cannot run, or nil when on-device recognition is ready.
-    var problem: String? {
+    var problem: SpeechProblem? {
         lock.lock()
         let recognizer = recognizer
         lock.unlock()
         guard let recognizer else {
-            return "Speech recognition does not support this language."
+            return .unsupported
         }
         guard recognizer.supportsOnDeviceRecognition else {
-            return "On-device speech for \(recognizer.locale.identifier) is not on this iPhone yet. "
-                + "Add that language in Settings > General > Keyboard > Keyboards, keep Dictation on, then reopen the app."
+            return .notOnDevice
         }
         guard recognizer.isAvailable else {
-            return "Speech recognition is not available right now."
+            return .unavailable
         }
         return nil
+    }
+
+    /// Words to listen out for, such as the English words in a Cantonese script.
+    /// They bias recognition from the next utterance on.
+    func setHints(_ words: [String]) {
+        lock.lock()
+        hints = words
+        lock.unlock()
     }
 
     /// Starts a new utterance. Audio never leaves the device.
@@ -108,6 +126,7 @@ final class Listener: @unchecked Sendable {
         request.shouldReportPartialResults = true
         request.requiresOnDeviceRecognition = true
         request.taskHint = .dictation
+        request.contextualStrings = hints
         generation += 1
         let current = generation
         self.request = request
