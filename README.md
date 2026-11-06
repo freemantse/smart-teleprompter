@@ -2,8 +2,6 @@
 
 One app for iPhone and iPad. The script scrolls over the live front-camera preview while this same device records you. There is no second device.
 
-The locked plan is in [PLAN.md](PLAN.md).
-
 ## Open the app in Xcode
 
 1. Install Xcode 16 or later with the iOS 18 SDK. The project uses folder-synced groups, so older Xcode cannot open it.
