@@ -117,6 +117,8 @@ public struct TakeSummary: Codable, Equatable, Sendable {
         var follower = ScriptFollower(script: script, cursor: cursor)
         var result: [Int?] = []
         var utterance: Int?
+        // The utterance's keys so far, grown one word at a time, the same keys the live
+        // follower gets from keying the whole transcript.
         var heard: [String] = []
         for word in words {
             while nextTap < taps.endIndex, taps[nextTap].tMediaSec <= word.start {
@@ -128,10 +130,11 @@ public struct TakeSummary: Codable, Equatable, Sendable {
                 heard = []
                 follower.newUtterance()
             }
-            heard.append(word.text)
-            let size = max(Words.keys(word.text).count, 1)
+            let wordKeys = Words.keys(word.text)
+            heard.append(contentsOf: wordKeys)
+            let size = max(wordKeys.count, 1)
             let before = follower.cursor
-            switch follower.hear(Words.join(heard), at: word.start) {
+            switch follower.hear(keys: heard, at: word.start) {
             case let .advance(_, to)?, let .jumpBack(_, to)?:
                 result.append(max(0, to - size))
             default:
@@ -236,8 +239,10 @@ public struct TakeSummary: Codable, Equatable, Sendable {
             }
             if var current = open {
                 current.draft.end = t
-                // Moving forward to a later line means this one was read to its end.
-                current.draft.complete = event.kind != .jumpBack && line > current.line
+                // Moving forward to a later line means this one was read to its end. On the last
+                // line the cursor reaches the end without changing line, so check it too.
+                current.draft.complete = (event.kind != .jumpBack && line > current.line)
+                    || current.draft.last >= script.lines[current.line].end
                 out[current.line, default: []].append(current.draft)
             }
             open = (line, Draft(start: t, end: t, last: event.position ?? 0, complete: false, source: "prompt"))

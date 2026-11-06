@@ -161,7 +161,7 @@ struct PrompterScreen: View {
                         .padding(.vertical, 4)
                         .background(.white.opacity(0.15), in: Capsule())
                 }
-                .disabled(model.phase != .idle)
+                .disabled(model.phase != .idle || model.busy != nil)
                 .accessibilityLabel(model.text.speechLanguage(model.language.title))
             }
             HStack(spacing: 8) {

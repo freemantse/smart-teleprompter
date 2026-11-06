@@ -129,6 +129,42 @@ final class SummaryTests: XCTestCase {
         ])
     }
 
+    func testFixedPaceLastLineReadToItsEndThenRetappedIsComplete() {
+        // The cursor at the script's end stays on the last line, so only the cursor shows it was read.
+        let sidecar = TakeSidecar(id: "take(8)", script: script, events: [
+            TakeEvent(kind: .start, tMediaSec: 0, position: 0, line: 0),
+            TakeEvent(kind: .advance, tMediaSec: 2, position: 3, line: 1, from: 0, source: .pace),
+            TakeEvent(kind: .advance, tMediaSec: 4, position: 7, line: 1, from: 3, source: .pace),
+            TakeEvent(kind: .jumpBack, tMediaSec: 4.5, position: 3, line: 1, from: 7, source: .tap),
+            TakeEvent(kind: .advance, tMediaSec: 6, position: 7, line: 1, from: 3, source: .pace),
+            TakeEvent(kind: .stop, tMediaSec: 7, position: 7, line: 1),
+        ], durationSec: 7)
+        XCTAssertEqual(sidecar.summary.lines[1].attempts, [
+            TakeSummary.Attempt(start: 2, end: 4.5, complete: true, suggest: "cut", source: "prompt"),
+            TakeSummary.Attempt(start: 4.5, end: 7, complete: true, suggest: "keep", source: "prompt"),
+        ])
+    }
+
+    func testLongChineseUtteranceAlignsOneToOne() {
+        // 1,500 characters read straight through without a pause: one utterance, two characters a word.
+        let count = 1500
+        // Distinct simplified characters, so no two fold to the same key.
+        let pool = Array("的一是在不了有和人这中大为上个国我以要他时来用们生到作地于出就分对成会可主发年动同工也能下过子说产种面而方后多定行学法所民得经十三之进着等部度家电力里如水化高自二理起小物现实加量都两体制机当使点从业本去把性好应开它合还因由").map(String.init)
+        let characters = (0..<count).map { pool[$0 % pool.count] }
+        let text = stride(from: 0, to: count, by: 30).map { characters[$0..<$0 + 30].joined() + "。" }.joined()
+        let long = Script(text)
+        XCTAssertEqual(long.words.count, count)
+        let words = stride(from: 0, to: count, by: 2).map { i in
+            let t = Double(i) * 0.12
+            return SpokenWord(text: characters[i] + characters[i + 1], start: t, end: t + 0.2, conf: 0.9, utterance: 1)
+        }
+        let started = Date()
+        let aligned = TakeSummary.align(script: long, words: words)
+        let elapsed = Date().timeIntervalSince(started)
+        XCTAssertEqual(aligned, stride(from: 0, to: count, by: 2).map { Optional($0) })
+        XCTAssertLessThan(elapsed, 5, "aligning should not grow with the square of the utterance")
+    }
+
     func testLineNeverReachedHasNoAttempts() {
         let words = say("Good morning everyone", from: 0.5, utterance: 1)
         let sidecar = TakeSidecar(id: "take(5)", script: script, events: [

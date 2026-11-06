@@ -267,7 +267,17 @@ public struct ScriptFollower: Sendable {
 
     /// Takes the latest transcript of the current utterance. Returns a move when the prompt changes.
     public mutating func hear(_ transcript: String, at now: Double) -> FollowMove? {
-        let words = Words.keys(transcript)
+        hear(keys: Words.keys(transcript), transcript: transcript, at: now)
+    }
+
+    /// Takes the utterance's word keys so far, already keyed. For replaying finished words,
+    /// where keying the whole utterance again for every word would cost n² work.
+    /// Leaves `spoken` as it was.
+    mutating func hear(keys: [String], at now: Double) -> FollowMove? {
+        hear(keys: keys, transcript: nil, at: now)
+    }
+
+    private mutating func hear(keys words: [String], transcript: String?, at now: Double) -> FollowMove? {
         guard words != heard else {
             return nil
         }
@@ -282,7 +292,9 @@ public struct ScriptFollower: Sendable {
         }
         lastSpeech = now
         holding = false
-        spoken = Words.join(Words.tokens(transcript).suffix(tailCount + 2).map(\.text))
+        if let transcript {
+            spoken = Words.join(Words.tokens(transcript).suffix(tailCount + 2).map(\.text))
+        }
 
         guard let end = locate(Array(fresh.suffix(tailCount))) else {
             return nil

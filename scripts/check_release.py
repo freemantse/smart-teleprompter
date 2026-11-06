@@ -42,6 +42,9 @@ def main():
             problems.append(f"Info.plist is missing {key}")
     if info.get("ITSAppUsesNonExemptEncryption") is not False:
         problems.append("Info.plist ITSAppUsesNonExemptEncryption must be false")
+    # A second window would build a second capture session fighting for the camera and mic.
+    if info.get("UIApplicationSceneManifest", {}).get("UIApplicationSupportsMultipleScenes") is not False:
+        problems.append("Info.plist UIApplicationSupportsMultipleScenes must be false")
     for key, value in info.items():
         if isinstance(value, str) and "SmartTeleprompter" in value:
             problems.append(f"Info.plist {key} shows 'SmartTeleprompter' to users")

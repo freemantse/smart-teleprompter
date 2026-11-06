@@ -275,9 +275,10 @@ final class PrompterModel: ObservableObject {
         }
     }
 
-    /// Changes the language the prompt listens for. Only between takes.
+    /// Changes the language the prompt listens for. Only between takes, and not while the
+    /// last take saves: its final words may still be coming from the current recognizer.
     func setLanguage(_ next: SpeechLanguage) {
-        guard phase == .idle, next != language else {
+        guard phase == .idle, busy == nil, next != language else {
             return
         }
         language = next
