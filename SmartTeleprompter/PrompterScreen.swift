@@ -5,8 +5,9 @@ struct PrompterScreen: View {
     @StateObject private var model = PrompterModel()
     @State private var editing = false
     @AppStorage("promptFontSize") private var fontSize = 30.0
-    @AppStorage("scriptCollapsed") private var scriptCollapsed = false
-    @AppStorage("statusCollapsed") private var statusCollapsed = false
+    /// Not saved: both panels open every time the app launches.
+    @State private var scriptCollapsed = false
+    @State private var statusCollapsed = false
 
     static let fontRange = 14.0...44.0
     static let fontStep = 2.0
