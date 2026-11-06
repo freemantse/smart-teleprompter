@@ -35,6 +35,8 @@ def main():
     info = plistlib.load(open(os.path.join(APP, "Info.plist"), "rb"))
     if info.get("CFBundleDisplayName") != "Smart Teleprompter":
         problems.append("Info.plist CFBundleDisplayName is not 'Smart Teleprompter'")
+    if info.get("CFBundleName") != "Smart Teleprompter":
+        problems.append("Info.plist CFBundleName is not 'Smart Teleprompter'")
     for key in ("NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"):
         if not info.get(key):
             problems.append(f"Info.plist is missing {key}")
@@ -83,6 +85,9 @@ def main():
     ):
         if project.count(setting) != 2:
             problems.append(f"project.pbxproj needs '{setting}' in Debug and Release")
+    # A generated Info.plist overwrites CFBundleName with PRODUCT_NAME (no space).
+    if "GENERATE_INFOPLIST_FILE = YES;" in project:
+        problems.append("project.pbxproj must not generate Info.plist; CFBundleName would lose its space")
     if re.search(r"SmartTeleprompter(Pad|Phone)", project):
         problems.append("project.pbxproj still references the Pad/Phone targets")
     if project.count("{") != project.count("}") or project.count("(") != project.count(")"):
