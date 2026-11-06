@@ -123,8 +123,8 @@ struct PrompterScreen: View {
                 CollapseButton(label: "Collapse status") { statusCollapsed = true }
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
             }
-            if case .pace(let reason, true) = model.mode {
-                // The language is not installed: show the whole fix, in red, so it is not missed.
+            if case .pace(let reason) = model.mode {
+                // Voice follow is off: show the whole reason and fix, in red, so it is not missed.
                 Label {
                     Text("Fixed pace. \(reason)")
                         .fixedSize(horizontal: false, vertical: true)
@@ -137,11 +137,10 @@ struct PrompterScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Self.warning.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Self.warning.opacity(0.6), lineWidth: 1))
-            } else if let followText {
-                Text(followText)
+            } else if model.phase == .recording, model.holding {
+                Text("Holding until you speak")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.75))
-                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack(alignment: .top, spacing: 8) {
                 MicLabel(input: model.input)
@@ -199,21 +198,6 @@ struct PrompterScreen: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
-extension PrompterScreen {
-    /// Only what you would not already know: a fixed-pace fallback, or a hold while rolling.
-    fileprivate var followText: String? {
-        switch model.mode {
-        case .voice:
-            if model.phase == .recording, model.holding {
-                return "Holding until you speak"
-            }
-            return nil
-        case .pace(let reason, _):
-            return "Fixed pace. \(reason)"
-        }
     }
 }
 

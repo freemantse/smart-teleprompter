@@ -75,15 +75,6 @@ final class Listener: @unchecked Sendable {
         }
     }
 
-    /// True when the language itself is missing: no recognizer for it, or its on-device
-    /// model is not on this iPhone yet. The user has to fix that in Settings.
-    var languageMissing: Bool {
-        lock.lock()
-        let recognizer = recognizer
-        lock.unlock()
-        return recognizer?.supportsOnDeviceRecognition != true
-    }
-
     /// Why voice follow cannot run, or nil when on-device recognition is ready.
     var problem: String? {
         lock.lock()

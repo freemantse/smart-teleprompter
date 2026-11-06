@@ -72,8 +72,7 @@ enum SpeechLanguage: String, CaseIterable, Identifiable {
 /// How the prompt moves while rolling.
 enum FollowMode: Equatable {
     case voice
-    /// `languageMissing` when the speech language is not on this iPhone, so the screen flags it in red.
-    case pace(reason: String, languageMissing: Bool = false)
+    case pace(reason: String)
 }
 
 /// What the app is finishing after a take stopped. Start waits until it is done.
@@ -207,7 +206,7 @@ final class PrompterModel: ObservableObject {
         } else if !hearsSpeech {
             mode = .pace(reason: "The camera session cannot share its microphone with speech recognition.")
         } else if let problem = listener.problem {
-            mode = .pace(reason: problem, languageMissing: listener.languageMissing)
+            mode = .pace(reason: problem)
         } else {
             mode = .voice
         }
