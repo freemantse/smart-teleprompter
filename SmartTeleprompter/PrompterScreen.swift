@@ -117,7 +117,27 @@ struct PrompterScreen: View {
                     .foregroundStyle(.white.opacity(0.75))
                     .lineLimit(2)
             }
-            MicLabel(input: model.input)
+            HStack(alignment: .top, spacing: 8) {
+                MicLabel(input: model.input)
+                Menu {
+                    Picker("Language", selection: Binding(
+                        get: { model.language },
+                        set: { model.setLanguage($0) }
+                    )) {
+                        ForEach(SpeechLanguage.allCases) { language in
+                            Text(language.title).tag(language)
+                        }
+                    }
+                } label: {
+                    Label(model.language.short, systemImage: "globe")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.white.opacity(0.15), in: Capsule())
+                }
+                .disabled(model.phase != .idle)
+                .accessibilityLabel("Speech language: \(model.language.title)")
+            }
             HStack(spacing: 8) {
                 Button {
                     fontSize = max(Self.fontRange.lowerBound, fontSize - Self.fontStep)
@@ -228,17 +248,37 @@ struct DurationPill: View {
     let seconds: Int
     let phase: SessionPhase
 
+    static let red = Color(red: 1, green: 0.23, blue: 0.19)
+
     var body: some View {
         if phase != .idle {
+            let paused = phase == .paused
             Text(Self.format(seconds))
                 .font(.system(size: 22, weight: .medium, design: .rounded).monospacedDigit())
                 .foregroundStyle(.white)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 3)
-                .background(Color(red: 1, green: 0.23, blue: 0.19), in: RoundedRectangle(cornerRadius: 6))
-                .opacity(phase == .paused ? 0.6 : 1)
-                .accessibilityLabel("Recorded \(seconds) seconds")
+                .background(
+                    paused ? Color(white: 0.45).opacity(0.85) : Self.red,
+                    in: RoundedRectangle(cornerRadius: 6)
+                )
+                // Floats under the timer so nothing below moves when you pause.
+                .overlay(alignment: .top) {
+                    if paused {
+                        Text("PAUSED")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 3)
+                            .background(Self.red, in: RoundedRectangle(cornerRadius: 6))
+                            .fixedSize()
+                            .offset(y: 42)
+                            .transition(.opacity)
+                    }
+                }
+                .accessibilityLabel(paused ? "Paused at \(seconds) seconds" : "Recorded \(seconds) seconds")
                 .transition(.opacity)
+                .animation(.easeInOut(duration: 0.2), value: paused)
         }
     }
 
@@ -247,32 +287,28 @@ struct DurationPill: View {
     }
 }
 
-/// Camera-style transport: a red circle to start; while rolling a red square to stop
-/// and a pause button on the left that becomes resume.
+/// Camera-style transport. Idle: a red circle to start. Recording: a big red square to stop,
+/// pause on the left, bin on the right. Paused: a big red circle on the left to resume,
+/// a smaller stop in the centre, as the Camera app does.
 struct RecordControls: View {
     @ObservedObject var model: PrompterModel
     @State private var confirmingDelete = false
 
-    private static let red = Color(red: 1, green: 0.23, blue: 0.19)
+    private static let red = DurationPill.red
 
     var body: some View {
         let rolling = model.phase != .idle
+        let paused = model.phase == .paused
         let main: SessionCommand = rolling ? .stop : .start
         ZStack {
             Button {
                 model.send(main)
             } label: {
-                ZStack {
-                    Circle()
-                        .fill(.black.opacity(0.35))
-                    Circle()
-                        .strokeBorder(.white.opacity(rolling ? 0.2 : 0.9), lineWidth: 4)
-                    RoundedRectangle(cornerRadius: rolling ? 9 : 34, style: .continuous)
-                        .fill(Self.red)
-                        .frame(width: rolling ? 38 : 66, height: rolling ? 38 : 66)
+                if paused {
+                    Self.face(circle: false, size: 66, ring: false)
+                } else {
+                    Self.face(circle: !rolling, size: 82, ring: true)
                 }
-                .frame(width: 82, height: 82)
-                .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .disabled(!model.canSend(main))
@@ -289,9 +325,28 @@ struct RecordControls: View {
                 .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, minHeight: 82)
         .animation(.spring(duration: 0.28), value: model.phase)
         .sensoryFeedback(.impact(weight: .medium), trigger: model.phase)
+    }
+
+    /// The round record face: a red circle (record, resume) or a red rounded square (stop)
+    /// on a dark disc. `ring` adds the light outline of the main button.
+    static func face(circle: Bool, size: CGFloat, ring: Bool) -> some View {
+        let shape = circle ? size * 0.8 : size * 0.46
+        return ZStack {
+            Circle()
+                .fill(.black.opacity(0.4))
+            if ring {
+                Circle()
+                    .strokeBorder(.white.opacity(circle ? 0.9 : 0.2), lineWidth: 4)
+            }
+            RoundedRectangle(cornerRadius: circle ? shape / 2 : shape * 0.24, style: .continuous)
+                .fill(red)
+                .frame(width: shape, height: shape)
+        }
+        .frame(width: size, height: size)
+        .contentShape(Circle())
     }
 
     private var binButton: some View {
@@ -328,21 +383,16 @@ struct RecordControls: View {
         return Button {
             model.send(command)
         } label: {
-            ZStack {
-                Circle()
-                    .fill(.black.opacity(0.45))
-                if paused {
-                    Circle()
-                        .fill(Self.red)
-                        .frame(width: 24, height: 24)
-                } else {
-                    Image(systemName: "pause.fill")
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(.white)
-                }
+            if paused {
+                Self.face(circle: true, size: 82, ring: true)
+            } else {
+                Image(systemName: "pause.fill")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 60, height: 60)
+                    .background(.black.opacity(0.45), in: Circle())
+                    .contentShape(Circle())
             }
-            .frame(width: 60, height: 60)
-            .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(!model.canSend(command))
@@ -391,8 +441,12 @@ struct PromptOverlay: View {
     /// The visible height, so the last line can still scroll up to the reading spot.
     var height: CGFloat = 300
 
-    /// Where the current line sits: a little above the middle, so the lines before it stay readable.
-    static let readingSpot = UnitPoint(x: 0, y: 0.38)
+    /// Where the current line sits: a little above the middle plus one line, so several
+    /// earlier lines stay readable above it. One line is the same at any text size.
+    private var readingSpot: UnitPoint {
+        let oneLine = fontSize * 1.2 + fontSize * 0.45
+        return UnitPoint(x: 0, y: min(0.38 + oneLine / max(height, 1), 0.62))
+    }
 
     static let accent = Color(red: 1, green: 0.71, blue: 0.28)
 
@@ -420,12 +474,15 @@ struct PromptOverlay: View {
                 .padding(.vertical, 16)
             }
             .onAppear {
-                proxy.scrollTo(current, anchor: Self.readingSpot)
+                proxy.scrollTo(current, anchor: readingSpot)
             }
             .onChange(of: current) { _, line in
                 withAnimation(.easeInOut(duration: 0.35)) {
-                    proxy.scrollTo(line, anchor: Self.readingSpot)
+                    proxy.scrollTo(line, anchor: readingSpot)
                 }
+            }
+            .onChange(of: fontSize) { _, _ in
+                proxy.scrollTo(current, anchor: readingSpot)
             }
         }
         .accessibilityElement(children: .contain)
@@ -436,7 +493,8 @@ struct PromptOverlay: View {
         let line = script.lines[index]
         var text = AttributedString()
         for i in line.start..<line.end {
-            var word = AttributedString(script.words[i].text + (i + 1 < line.end ? " " : ""))
+            let spaced = i + 1 < line.end && script.words[i].spaceAfter
+            var word = AttributedString(script.words[i].text + (spaced ? " " : ""))
             let color: Color
             if i < cursor {
                 color = Color.white.opacity(0.38)

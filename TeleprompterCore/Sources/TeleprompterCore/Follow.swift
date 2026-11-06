@@ -9,10 +9,123 @@ public enum Words {
         "16": "sixteen", "17": "seventeen", "18": "eighteen", "19": "nineteen", "20": "twenty",
     ]
 
-    /// Lowercase letters and digits only, accents folded, small numbers spelled out.
-    /// "Don't" becomes "dont", "Café," becomes "cafe", "7" becomes "seven".
+    /// One token of text: a whitespace-separated word, or a single CJK character.
+    /// Punctuation stays attached to the token it touches.
+    public struct Token: Equatable, Sendable {
+        public var text: String
+        /// Whether a space follows when this token is joined to the next one.
+        /// False between CJK characters, which are written without spaces.
+        public var spaceAfter: Bool
+
+        public init(_ text: String, spaceAfter: Bool) {
+            self.text = text
+            self.spaceAfter = spaceAfter
+        }
+    }
+
+    /// Splits text into tokens. Latin words split on whitespace as before; each Han
+    /// character, kana, or Hangul syllable is its own token, because those scripts
+    /// are written without spaces. `今日講下 iPhone` becomes `今 日 講 下 iPhone`.
+    public static func tokens(_ text: some StringProtocol) -> [Token] {
+        var tokens: [Token] = []
+        var buffer = ""
+        var spaced = true
+
+        func flush(spaceAfter: Bool) {
+            if !buffer.isEmpty {
+                tokens.append(Token(buffer, spaceAfter: spaceAfter))
+                buffer = ""
+            }
+        }
+
+        for character in text {
+            if character.isWhitespace {
+                flush(spaceAfter: true)
+                if let last = tokens.indices.last {
+                    tokens[last].spaceAfter = true
+                }
+                spaced = true
+                continue
+            }
+            if isCJK(character) {
+                // Opening punctuation such as 「 belongs to the character after it.
+                var prefix = ""
+                if !buffer.isEmpty, !hasLetters(buffer) {
+                    prefix = buffer
+                    buffer = ""
+                } else {
+                    flush(spaceAfter: false)
+                }
+                tokens.append(Token(prefix + String(character), spaceAfter: false))
+                spaced = false
+                continue
+            }
+            if buffer.isEmpty, !spaced, !tokens.isEmpty, !hasLetters(character), !openers.contains(character) {
+                // Closing punctuation right after a token, such as 。 after a Chinese character.
+                tokens[tokens.count - 1].text.append(character)
+                continue
+            }
+            buffer.append(character)
+            spaced = false
+        }
+        flush(spaceAfter: true)
+        return tokens
+    }
+
+    /// Joins pieces of text the way they are written: a space between Latin words,
+    /// none next to a CJK character.
+    public static func join(_ pieces: [String]) -> String {
+        var out = ""
+        for piece in pieces where !piece.isEmpty {
+            if let last = out.last, let first = piece.first, !isCJK(last), !isCJK(first) {
+                out.append(" ")
+            }
+            out += piece
+        }
+        return out
+    }
+
+    /// True for Han characters, kana, and Hangul syllables.
+    public static func isCJK(_ character: Character) -> Bool {
+        guard let scalar = character.unicodeScalars.first else {
+            return false
+        }
+        switch scalar.value {
+        case 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x20000...0x2EBEF, 0x30000...0x3134F,
+             0x3040...0x30FF, 0x31F0...0x31FF, 0xAC00...0xD7AF:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// True when most of the script's tokens are CJK characters.
+    public static func isMostlyCJK(_ texts: [String]) -> Bool {
+        guard !texts.isEmpty else {
+            return false
+        }
+        let cjk = texts.filter { $0.contains(where: isCJK) }.count
+        return cjk * 2 > texts.count
+    }
+
+    private static let openers: Set<Character> = ["「", "『", "（", "《", "〈", "【", "〔", "“", "‘", "(", "[", "\"", "'"]
+
+    private static func hasLetters(_ text: some StringProtocol) -> Bool {
+        text.unicodeScalars.contains(where: CharacterSet.alphanumerics.contains)
+    }
+
+    private static func hasLetters(_ character: Character) -> Bool {
+        character.unicodeScalars.contains(where: CharacterSet.alphanumerics.contains)
+    }
+
+    /// Lowercase letters and digits only, accents folded, small numbers spelled out,
+    /// traditional Chinese folded to simplified so either script matches the other.
+    /// "Don't" becomes "dont", "Café," becomes "cafe", "7" becomes "seven", "說" becomes "说".
     public static func key(_ token: some StringProtocol) -> String {
-        let folded = String(token).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        var folded = String(token).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        if folded.contains(where: isCJK) {
+            folded = folded.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? folded
+        }
         var key = String(String.UnicodeScalarView(folded.unicodeScalars.filter(CharacterSet.alphanumerics.contains)))
             .lowercased()
         if let spelled = numbers[key] {
@@ -21,9 +134,9 @@ public enum Words {
         return key
     }
 
-    /// Keys for every word in `text`. Tokens with no letters or digits are dropped.
+    /// Keys for every token in `text`. Tokens with no letters or digits are dropped.
     public static func keys(_ text: String) -> [String] {
-        text.split(whereSeparator: \.isWhitespace).map(key).filter { !$0.isEmpty }
+        tokens(text).map { key($0.text) }.filter { !$0.isEmpty }
     }
 
     /// True when two keys are the same word give or take a small slip:
@@ -93,12 +206,12 @@ public struct ScriptFollower: Sendable {
     /// How far ahead, in words, a forward match may land.
     public var lookahead = 20
 
-    /// Heard words compared at once.
-    static let tailCount = 6
+    /// Heard words compared at once. More for CJK, where a token is one character.
+    public let tailCount: Int
     /// Words just behind the cursor that count as "still here", not a jump back.
-    static let slack = 3
+    public let slack: Int
     /// Matched words needed before the prompt jumps back to an earlier line.
-    static let jumpBackNeed = 3
+    public let jumpBackNeed: Int
 
     private let keys: [String]
     private var heard: [String] = []
@@ -109,6 +222,11 @@ public struct ScriptFollower: Sendable {
         self.script = script
         keys = script.words.map { Words.key($0.text) }
         self.cursor = script.clamp(cursor)
+        if script.isMostlyCJK {
+            (tailCount, slack, jumpBackNeed) = (10, 5, 5)
+        } else {
+            (tailCount, slack, jumpBackNeed) = (6, 3, 3)
+        }
     }
 
     /// Takes the latest transcript of the current utterance. Returns a move when the prompt changes.
@@ -128,9 +246,9 @@ public struct ScriptFollower: Sendable {
         }
         lastSpeech = now
         holding = false
-        spoken = transcript.split(whereSeparator: \.isWhitespace).suffix(Self.tailCount + 2).joined(separator: " ")
+        spoken = Words.join(Words.tokens(transcript).suffix(tailCount + 2).map(\.text))
 
-        guard let end = locate(Array(fresh.suffix(Self.tailCount))) else {
+        guard let end = locate(Array(fresh.suffix(tailCount))) else {
             return nil
         }
         let from = cursor
@@ -139,7 +257,7 @@ public struct ScriptFollower: Sendable {
             cursor = to
             return .advance(from: from, to: to)
         }
-        if end < cursor - Self.slack {
+        if end < cursor - slack {
             cursor = to
             return .jumpBack(from: from, to: to)
         }
@@ -204,13 +322,13 @@ public struct ScriptFollower: Sendable {
                 if near == nil || gap < near!.distance {
                     near = (gap, end)
                 }
-            } else if gap >= -Self.slack {
+            } else if gap >= -slack {
                 if near == nil || -gap < near!.distance {
                     near = (-gap, end)
                 }
             } else {
                 let score = align(tail, from: 0, endingAt: end)
-                guard score >= Self.jumpBackNeed else {
+                guard score >= jumpBackNeed else {
                     continue
                 }
                 if back == nil || score >= back!.score {

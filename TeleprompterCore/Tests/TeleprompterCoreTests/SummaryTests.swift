@@ -1,0 +1,139 @@
+import XCTest
+@testable import TeleprompterCore
+
+final class SummaryTests: XCTestCase {
+    private let script = Script("Good morning everyone. Welcome to the show.")
+
+    /// Words spoken back to back from `start`, each `step` long, in one utterance.
+    private func say(_ text: String, from start: Double, step: Double = 0.3, utterance: Int) -> [SpokenWord] {
+        text.split(separator: " ").enumerated().map { i, word in
+            let t = start + Double(i) * step
+            return SpokenWord(text: String(word), start: t, end: t + step - 0.05, conf: 0.9, utterance: utterance)
+        }
+    }
+
+    private func started(_ log: inout TakeLog) {
+        log.record(.start, mediaSec: 0, position: 0, line: 0)
+    }
+
+    func testHearIgnoresWordsBeforeStartAndKeepsTimeOrder() {
+        var log = TakeLog()
+        log.hear(say("early", from: 0, utterance: 1))
+        XCTAssertTrue(log.words.isEmpty)
+        started(&log)
+        log.hear(say("to the", from: 2, utterance: 2))
+        log.hear([SpokenWord(text: "Welcome", start: 1.23456, end: 1.5, conf: 0.912, utterance: 1)])
+        XCTAssertEqual(log.words.map(\.text), ["Welcome", "to", "the"])
+        XCTAssertEqual(log.words[0].start, 1.235)
+        XCTAssertEqual(log.words[0].conf, 0.91)
+        log.record(.stop, mediaSec: 3)
+        log.hear(say("show", from: 2.9, utterance: 2))
+        XCTAssertEqual(log.words.last?.text, "show", "the last words arrive just after Stop")
+    }
+
+    func testStraightReadAlignsOneToOneAndKeepsEachLine() {
+        let words = say("Good morning everyone Welcome to the show", from: 0.5, utterance: 1)
+        XCTAssertEqual(TakeSummary.align(script: script, words: words), [0, 1, 2, 3, 4, 5, 6].map { Optional($0) })
+
+        let sidecar = TakeSidecar(id: "take(1)", script: script, events: [
+            TakeEvent(kind: .start, tMediaSec: 0, position: 0, line: 0),
+            TakeEvent(kind: .stop, tMediaSec: 3, position: 7, line: 1),
+        ], words: words, durationSec: 3)
+        let lines = sidecar.summary.lines
+        XCTAssertEqual(lines.map(\.text), ["Good morning everyone.", "Welcome to the show."])
+        XCTAssertEqual(lines.map(\.attempts.count), [1, 1])
+        XCTAssertEqual(lines[0].attempts[0], TakeSummary.Attempt(start: 0.5, end: 1.35, complete: true, suggest: "keep", source: "speech"))
+        XCTAssertEqual(lines[1].attempts[0].start, 1.4)
+        XCTAssertEqual(lines[1].attempts[0].end, 2.55)
+        XCTAssertEqual(sidecar.words.map(\.scriptIndex), [0, 1, 2, 3, 4, 5, 6])
+        XCTAssertTrue(sidecar.summary.offScript.isEmpty)
+    }
+
+    func testRetakeCutsTheFirstAttemptAndMarksTheAdLib() {
+        let words = say("Good morning", from: 0.5, utterance: 1)
+            + say("sorry let me redo that", from: 1.5, utterance: 2)
+            + say("Good morning everyone Welcome to the show", from: 4, utterance: 3)
+        let aligned = TakeSummary.align(script: script, words: words)
+        XCTAssertEqual(aligned, [0, 1, nil, nil, nil, nil, nil, 0, 1, 2, 3, 4, 5, 6])
+
+        let sidecar = TakeSidecar(id: "take(2)", script: script, events: [
+            TakeEvent(kind: .start, tMediaSec: 0, position: 0, line: 0),
+            TakeEvent(kind: .stop, tMediaSec: 7, position: 7, line: 1),
+        ], words: words, durationSec: 7)
+        let first = sidecar.summary.lines[0].attempts
+        XCTAssertEqual(first.map(\.complete), [false, true])
+        XCTAssertEqual(first.map(\.suggest), ["cut", "keep"])
+        XCTAssertEqual(first[1].start, 4)
+        XCTAssertEqual(sidecar.summary.offScript, [
+            TakeSummary.OffScript(start: 1.5, end: 2.95, text: "sorry let me redo that"),
+        ])
+    }
+
+    func testGapsAndJoins() {
+        let words = say("Good morning everyone", from: 1.0, utterance: 1)
+            + say("Welcome to the show", from: 4.0, utterance: 2)
+        let sidecar = TakeSidecar(id: "take(3)", script: script, events: [
+            TakeEvent(kind: .start, tMediaSec: 0, position: 0, line: 0),
+            TakeEvent(kind: .pause, tMediaSec: 2.5, position: 3, line: 1),
+            TakeEvent(kind: .resume, tMediaSec: 2.5, position: 3, line: 1),
+            TakeEvent(kind: .stop, tMediaSec: 6, position: 7, line: 1),
+        ], words: words, durationSec: 6)
+        XCTAssertEqual(sidecar.summary.gaps, [
+            TakeSummary.Span(start: 0, end: 1),
+            TakeSummary.Span(start: 1.85, end: 4),
+            TakeSummary.Span(start: 5.15, end: 6),
+        ])
+        XCTAssertEqual(sidecar.summary.joins, [2.5])
+    }
+
+    func testFixedPaceTakeTimesLinesFromThePrompt() {
+        let sidecar = TakeSidecar(id: "take(4)", script: script, events: [
+            TakeEvent(kind: .start, tMediaSec: 0, position: 0, line: 0),
+            TakeEvent(kind: .advance, tMediaSec: 2, position: 3, line: 1, from: 0, source: .pace),
+            TakeEvent(kind: .advance, tMediaSec: 4, position: 7, line: 1, from: 3, source: .pace),
+            TakeEvent(kind: .stop, tMediaSec: 5, position: 7, line: 1),
+        ], durationSec: 5)
+        XCTAssertTrue(sidecar.words.isEmpty)
+        XCTAssertTrue(sidecar.summary.gaps.isEmpty, "no words, so silences are unknown")
+        XCTAssertEqual(sidecar.summary.lines.map(\.attempts), [
+            [TakeSummary.Attempt(start: 0, end: 2, complete: true, suggest: "keep", source: "prompt")],
+            [TakeSummary.Attempt(start: 2, end: 5, complete: true, suggest: "keep", source: "prompt")],
+        ])
+    }
+
+    func testLineNeverReachedHasNoAttempts() {
+        let words = say("Good morning everyone", from: 0.5, utterance: 1)
+        let sidecar = TakeSidecar(id: "take(5)", script: script, events: [
+            TakeEvent(kind: .start, tMediaSec: 0, position: 0, line: 0),
+            TakeEvent(kind: .stop, tMediaSec: 2, position: 3, line: 1),
+        ], words: words, durationSec: 2)
+        XCTAssertEqual(sidecar.summary.lines.map(\.attempts.count), [1, 0])
+    }
+
+    func testOffScriptWordsEncodeAnExplicitNull() throws {
+        let words = say("hello", from: 0.2, utterance: 1)
+        let sidecar = TakeSidecar(id: "take(6)", script: script, events: [
+            TakeEvent(kind: .start, tMediaSec: 0, position: 0, line: 0),
+        ], words: words, durationSec: 1)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: sidecar.encoded()) as? [String: Any])
+        let first = try XCTUnwrap((object["words"] as? [[String: Any]])?.first)
+        XCTAssertTrue(first["scriptIndex"] is NSNull)
+        XCTAssertEqual(try TakeSidecar.decode(sidecar.encoded()), sidecar)
+    }
+
+    func testChineseWordsAlignByCharacter() {
+        let script = Script("大家好。歡迎收看。")
+        let words = [
+            SpokenWord(text: "大家", start: 0.5, end: 0.9, conf: 0.9, utterance: 1),
+            SpokenWord(text: "好", start: 0.9, end: 1.1, conf: 0.9, utterance: 1),
+            SpokenWord(text: "欢迎", start: 1.3, end: 1.7, conf: 0.9, utterance: 1),
+            SpokenWord(text: "收看", start: 1.7, end: 2.1, conf: 0.9, utterance: 1),
+        ]
+        XCTAssertEqual(TakeSummary.align(script: script, words: words), [0, 2, 3, 5])
+        let sidecar = TakeSidecar(id: "take(7)", script: script, events: [
+            TakeEvent(kind: .start, tMediaSec: 0, position: 0, line: 0),
+        ], words: words, language: "zh-HK", durationSec: 2.2)
+        XCTAssertEqual(sidecar.summary.lines.map(\.text), ["大家好。", "歡迎收看。"])
+        XCTAssertEqual(sidecar.summary.lines.map { $0.attempts.map(\.complete) }, [[true], [true]])
+    }
+}

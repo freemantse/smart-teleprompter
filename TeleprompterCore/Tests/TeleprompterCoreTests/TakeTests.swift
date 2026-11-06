@@ -91,21 +91,37 @@ final class TakeTests: XCTestCase {
             script: Script("Hi there."),
             events: log.events,
             folder: "07_11_2026",
-            recordedAt: "2026-11-07T09:30:00+08:00"
+            recordedAt: "2026-11-07T09:30:00+08:00",
+            language: "en-US",
+            durationSec: 3.5,
+            video: VideoInfo(width: 1080, height: 1920, fps: 30, codec: "h264", mirrored: true)
         )
         let data = try sidecar.encoded()
 
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(Set(object.keys), [
-            "version", "id", "movie", "folder", "recordedAt", "script", "scriptWords", "events", "audioInputs",
-        ])
-        XCTAssertEqual(object["version"] as? Int, 3)
-        XCTAssertEqual(object["id"] as? String, "take(2)")
-        XCTAssertEqual(object["movie"] as? String, "take(2).mov")
-        XCTAssertEqual(object["folder"] as? String, "07_11_2026")
-        XCTAssertEqual(object["recordedAt"] as? String, "2026-11-07T09:30:00+08:00")
-        XCTAssertEqual(object["script"] as? String, "Hi there.")
-        XCTAssertEqual(object["scriptWords"] as? [String], ["Hi", "there."])
+        XCTAssertEqual(Set(object.keys), ["version", "take", "summary", "words", "script", "events", "audioInputs"])
+        XCTAssertEqual(object["version"] as? Int, 4)
+        let take = try XCTUnwrap(object["take"] as? [String: Any])
+        XCTAssertEqual(take["id"] as? String, "take(2)")
+        XCTAssertEqual(take["movie"] as? String, "take(2).mov")
+        XCTAssertEqual(take["folder"] as? String, "07_11_2026")
+        XCTAssertEqual(take["recordedAt"] as? String, "2026-11-07T09:30:00+08:00")
+        XCTAssertEqual(take["language"] as? String, "en-US")
+        XCTAssertEqual(take["durationSec"] as? Double, 3.5)
+        let video = try XCTUnwrap(take["video"] as? [String: Any])
+        XCTAssertEqual(video["codec"] as? String, "h264")
+        XCTAssertEqual(video["height"] as? Int, 1920)
+        let script = try XCTUnwrap(object["script"] as? [String: Any])
+        XCTAssertEqual(script["text"] as? String, "Hi there.")
+        XCTAssertEqual(script["words"] as? [String], ["Hi", "there."])
+        let summary = try XCTUnwrap(object["summary"] as? [String: Any])
+        XCTAssertEqual(Set(summary.keys), ["lines", "gaps", "offScript", "joins"])
+        XCTAssertEqual(summary["joins"] as? [Double], [1.25])
+        // The field order puts the summary near the top for a quick read.
+        let text = try XCTUnwrap(String(data: data, encoding: .utf8))
+        let summaryAt = try XCTUnwrap(text.range(of: "\"summary\"")).lowerBound
+        let eventsAt = try XCTUnwrap(text.range(of: "\"events\"")).lowerBound
+        XCTAssertLessThan(summaryAt, eventsAt)
         let events = try XCTUnwrap(object["events"] as? [[String: Any]])
         XCTAssertEqual(events.map { $0["kind"] as? String }, ["start", "pause", "resume", "stop"])
         XCTAssertEqual(events.map { $0["tMediaSec"] as? Double }, [0, 1.25, 1.25, 3.5])
@@ -177,7 +193,7 @@ final class TakeTests: XCTestCase {
         XCTAssertEqual(decoded, sidecar)
         XCTAssertEqual(decoded.events.map(\.kind), [.start, .advance, .advance, .advance, .hold, .stop])
         XCTAssertEqual(decoded.events.compactMap(\.position), [0, 1, 2, 3, 3, 3])
-        XCTAssertEqual(decoded.scriptWords[decoded.events[3].position!], "welcome")
+        XCTAssertEqual(decoded.script.words[decoded.events[3].position!], "welcome")
         XCTAssertEqual(decoded.events[3].spoken, "good morning and")
     }
 
@@ -199,8 +215,8 @@ final class TakeTests: XCTestCase {
         let url = try TakeFiles.write(sidecar, in: folder)
 
         XCTAssertEqual(url, folder.appendingPathComponent("take(1).json"))
-        XCTAssertEqual(sidecar.movie, "take(1).mov")
-        XCTAssertEqual(sidecar.recordedAt, "2026-11-07T09:30:00+08:00")
+        XCTAssertEqual(sidecar.take.movie, "take(1).mov")
+        XCTAssertEqual(sidecar.take.recordedAt, "2026-11-07T09:30:00+08:00")
         XCTAssertEqual(try TakeSidecar.decode(Data(contentsOf: url)), sidecar)
     }
 

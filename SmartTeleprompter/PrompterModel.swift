@@ -3,6 +3,72 @@ import SwiftUI
 import TeleprompterCore
 import UIKit
 
+/// The language the prompt listens for.
+enum SpeechLanguage: String, CaseIterable, Identifiable {
+    case english
+    case cantonese
+    case mandarinTraditional
+    case mandarinSimplified
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .english:
+            "English"
+        case .cantonese:
+            "廣東話 Cantonese"
+        case .mandarinTraditional:
+            "普通話 Mandarin (繁體)"
+        case .mandarinSimplified:
+            "普通话 Mandarin (简体)"
+        }
+    }
+
+    /// A short label for the status panel.
+    var short: String {
+        switch self {
+        case .english:
+            "EN"
+        case .cantonese:
+            "粵"
+        case .mandarinTraditional:
+            "普 繁"
+        case .mandarinSimplified:
+            "普 简"
+        }
+    }
+
+    var locale: Locale {
+        switch self {
+        case .english:
+            let current = Locale.current
+            return current.language.languageCode == .english ? current : Locale(identifier: "en-US")
+        case .cantonese:
+            return Locale(identifier: "zh-HK")
+        case .mandarinTraditional:
+            return Locale(identifier: "zh-TW")
+        case .mandarinSimplified:
+            return Locale(identifier: "zh-CN")
+        }
+    }
+
+    /// The device's first preferred language, mapped to the closest choice.
+    static var deviceDefault: SpeechLanguage {
+        let id = (Locale.preferredLanguages.first ?? "en").lowercased()
+        if id.hasPrefix("yue") || id.hasPrefix("zh-hk") || id.hasPrefix("zh-hant-hk") || id.hasPrefix("zh-mo") {
+            return .cantonese
+        }
+        if id.hasPrefix("zh-hant") || id.hasPrefix("zh-tw") {
+            return .mandarinTraditional
+        }
+        if id.hasPrefix("zh") {
+            return .mandarinSimplified
+        }
+        return .english
+    }
+}
+
 /// How the prompt moves while rolling.
 enum FollowMode: Equatable {
     case voice
@@ -24,6 +90,7 @@ final class PrompterModel: ObservableObject {
     @Published private(set) var elapsedSeconds = 0
     /// The take that just finished saving, for the "Saved" toast.
     @Published private(set) var lastSaved: SavedTake?
+    @Published private(set) var language: SpeechLanguage
 
     let listener: Listener
     let capture: Capture
@@ -42,12 +109,18 @@ final class PrompterModel: ObservableObject {
     private var startCursor = 0
 
     private static let scriptKey = "script"
+    private static let languageKey = "speechLanguage"
+    private var speechAllowed = false
+    private var hearsSpeech = false
 
     init() {
         let script = Script(UserDefaults.standard.string(forKey: Self.scriptKey) ?? Script.placeholder)
         self.script = script
         follower = ScriptFollower(script: script)
-        let listener = Listener()
+        let language = UserDefaults.standard.string(forKey: Self.languageKey).flatMap(SpeechLanguage.init(rawValue:))
+            ?? .deviceDefault
+        self.language = language
+        let listener = Listener(locale: language.locale)
         self.listener = listener
         capture = Capture(listener: listener)
         preview.session = capture.session
@@ -68,11 +141,11 @@ final class PrompterModel: ObservableObject {
                 }
             }
         )
-        listener.bind { [weak self] text, utterance in
+        listener.bind(text: { [weak self] text, utterance in
             Task { @MainActor in
                 self?.hear(text, utterance: utterance)
             }
-        }
+        })
     }
 
     var usesVoice: Bool {
@@ -92,16 +165,9 @@ final class PrompterModel: ObservableObject {
             cameraReady = false
             status = result.problem ?? "The camera is not ready."
         }
-        let allowed = await Listener.authorize()
-        if !allowed {
-            mode = .pace(reason: "Speech recognition is off in Settings.")
-        } else if !result.hearsSpeech {
-            mode = .pace(reason: "The camera session cannot share its microphone with speech recognition.")
-        } else if let problem = listener.problem {
-            mode = .pace(reason: problem)
-        } else {
-            mode = .voice
-        }
+        speechAllowed = await Listener.authorize()
+        hearsSpeech = result.hearsSpeech
+        refreshMode()
         refreshRoute(reason: "launch")
         routeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification,
@@ -118,6 +184,31 @@ final class PrompterModel: ObservableObject {
             }
         }
         startTicker()
+    }
+
+    /// Voice follow when speech is allowed, hears the session's mic, and the language is on this device.
+    private func refreshMode() {
+        if !speechAllowed {
+            mode = .pace(reason: "Speech recognition is off in Settings.")
+        } else if !hearsSpeech {
+            mode = .pace(reason: "The camera session cannot share its microphone with speech recognition.")
+        } else if let problem = listener.problem {
+            mode = .pace(reason: problem)
+        } else {
+            mode = .voice
+        }
+    }
+
+    /// Changes the language the prompt listens for. Only between takes.
+    func setLanguage(_ next: SpeechLanguage) {
+        guard phase == .idle, next != language else {
+            return
+        }
+        language = next
+        UserDefaults.standard.set(next.rawValue, forKey: Self.languageKey)
+        listener.setLocale(next.locale)
+        refreshMode()
+        status = mode == .voice ? "Listening for \(next.title)." : "Ready"
     }
 
     /// Reads the active microphone, shows it, logs it, and stamps it on the take.
@@ -172,7 +263,8 @@ final class PrompterModel: ObservableObject {
             guard cameraReady else {
                 return
             }
-            pace.reset()
+            // Chinese is about 260 characters a minute; English about 140 words.
+            pace = PaceScroller(wordsPerMinute: script.isMostlyCJK ? 260 : 140)
             startCursor = cursor
             follower = ScriptFollower(script: script, cursor: cursor)
             refreshRoute(reason: "start")

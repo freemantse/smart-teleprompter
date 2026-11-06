@@ -34,7 +34,26 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
     private var input: AudioInput?
     private var script = Script("")
     private var position = 0
-    private var takes: [String: (id: String, folder: URL, startedAt: Date, script: Script, log: TakeLog)] = [:]
+    /// Everything one take collects until its sidecar is written.
+    private struct TakeState {
+        let id: String
+        let folder: URL
+        let startedAt: Date
+        let script: Script
+        var log: TakeLog
+        let language: String
+        let video: VideoInfo?
+        /// One per rolling stretch: an audio sample's presentation time and the movie time it
+        /// landed on. Converts recognizer times, which count from sample times, to movie time.
+        var anchors: [(pts: Double, media: Double)] = []
+    }
+
+    private var takes: [String: TakeState] = [:]
+    private var camera: AVCaptureDevice?
+    private var codec = "hevc"
+    /// Set when a rolling stretch begins; the next audio sample becomes its anchor.
+    private let anchorLock = NSLock()
+    private var needsAnchor = false
     /// Takes the user threw away with the bin. Their movie is deleted when it finishes,
     /// and no sidecar is written.
     private var discarded: Set<String> = []
@@ -45,6 +64,14 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
     init(listener: Listener) {
         self.listener = listener
         super.init()
+        listener.bind(words: { [weak self] utterance, firstPTS, segments in
+            guard let self else {
+                return
+            }
+            self.queue.async {
+                self.hear(utterance: utterance, firstPTS: firstPTS, segments: segments)
+            }
+        })
     }
 
     /// `status` gets each line for the status bar. `saved` fires once per take written to disk.
@@ -177,8 +204,10 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
             // H.264 in a .mov opens in every editor and in ffmpeg. HEVC is smaller but less portable.
             if movie.availableVideoCodecTypes.contains(.h264) {
                 movie.setOutputSettings([AVVideoCodecKey: AVVideoCodecType.h264], for: connection)
+                codec = "h264"
             }
         }
+        self.camera = camera
         configured = true
         return (camera, nil)
     }
@@ -187,12 +216,14 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         switch desired {
         case .idle:
             if movie.isRecording || movie.isRecordingPaused {
+                anchor(false)
                 mark(.stop)
                 active = nil
                 movie.stopRecording()
             }
         case .paused:
             if movie.isRecording, !movie.isRecordingPaused {
+                anchor(false)
                 mark(.pause)
                 movie.pauseRecording()
             }
@@ -200,6 +231,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
             if movie.isRecordingPaused {
                 mark(.resume)
                 movie.resumeRecording()
+                anchor(true)
             } else if !movie.isRecording, !opening {
                 start()
             }
@@ -239,7 +271,15 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
             log.route(input, mediaSec: 0)
             AudioRouting.log.notice("Take \(folder.lastPathComponent, privacy: .public)/\(id, privacy: .public) records from \(input.label, privacy: .public) [\(input.port, privacy: .public)]")
         }
-        takes[Self.key(url)] = (id, folder, startedAt, script, log)
+        takes[Self.key(url)] = TakeState(
+            id: id,
+            folder: folder,
+            startedAt: startedAt,
+            script: script,
+            log: log,
+            language: listener.localeIdentifier,
+            video: videoInfo()
+        )
         active = Self.key(url)
         opening = true
         movie.startRecording(to: url, recordingDelegate: self)
@@ -270,8 +310,12 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
             script: take.script,
             events: take.log.events,
             audioInputs: take.log.audioInputs,
+            words: take.log.words,
             folder: take.folder.lastPathComponent,
-            recordedAt: TakeFiles.timestamp(take.startedAt)
+            recordedAt: TakeFiles.timestamp(take.startedAt),
+            language: take.language,
+            durationSec: finalSec,
+            video: take.video
         )
         let written = (try? TakeFiles.write(sidecar, in: take.folder)) != nil
         return SavedTake(
@@ -287,6 +331,63 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
     private static func key(_ movieURL: URL) -> String {
         let folder = movieURL.deletingLastPathComponent().lastPathComponent
         return "\(folder)/\(movieURL.deletingPathExtension().lastPathComponent)"
+    }
+
+    /// The movie's size, frame rate, and codec, as the camera is set up now.
+    private func videoInfo() -> VideoInfo? {
+        guard let camera else {
+            return nil
+        }
+        let size = CMVideoFormatDescriptionGetDimensions(camera.activeFormat.formatDescription)
+        let long = Int(max(size.width, size.height))
+        let short = Int(min(size.width, size.height))
+        let portrait = Int(angle) % 180 != 0
+        let frame = camera.activeVideoMinFrameDuration.seconds
+        return VideoInfo(
+            width: portrait ? short : long,
+            height: portrait ? long : short,
+            fps: frame.isFinite && frame > 0 ? 1 / frame : 30,
+            codec: codec,
+            mirrored: true
+        )
+    }
+
+    private func anchor(_ needed: Bool) {
+        anchorLock.lock()
+        needsAnchor = needed
+        anchorLock.unlock()
+    }
+
+    /// Puts a finished utterance's words on the movie timeline of the take that heard them.
+    private func hear(utterance: Int, firstPTS: Double, segments: [HeardSegment]) {
+        // The take whose recording began most recently before this utterance did. The
+        // recognizer starts a moment before the movie, hence the one-second allowance.
+        let owner = takes
+            .filter { $0.value.anchors.first.map { $0.pts <= firstPTS + 1 } ?? false }
+            .max { $0.value.anchors[0].pts < $1.value.anchors[0].pts }?
+            .key ?? active
+        guard let owner, var take = takes[owner] else {
+            return
+        }
+        let anchor = take.anchors.last(where: { $0.pts <= firstPTS + 1 }) ?? take.anchors.first
+        let base = max(0, anchor.map { $0.media + (firstPTS - $0.pts) } ?? 0)
+        take.log.hear(segments.map {
+            SpokenWord(
+                text: $0.text,
+                start: base + $0.offset,
+                end: base + $0.offset + $0.duration,
+                conf: $0.confidence,
+                utterance: utterance
+            )
+        })
+        takes[owner] = take
+    }
+
+    private func addAnchor(pts: Double, media: Double) {
+        guard let active, takes[active] != nil else {
+            return
+        }
+        takes[active]?.anchors.append((pts, media))
     }
 
     private static func describe(_ saved: SavedTake) -> String {
@@ -324,6 +425,17 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         from connection: AVCaptureConnection
     ) {
         listener.append(sampleBuffer)
+        anchorLock.lock()
+        let needed = needsAnchor
+        needsAnchor = false
+        anchorLock.unlock()
+        if needed {
+            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+            let media = movie.recordedDuration.seconds
+            queue.async {
+                self.addAnchor(pts: pts, media: media.isFinite ? media : 0)
+            }
+        }
     }
 
     func fileOutput(
@@ -333,6 +445,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
     ) {
         queue.async {
             self.opening = false
+            self.anchor(true)
             self.reconcile()
         }
     }
@@ -356,19 +469,29 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
                 return
             }
             let ok = Self.finished(error)
-            let saved = ok ? self.saveSidecar(at: outputFileURL, finalSec: finalSec) : nil
-            if !ok {
+            guard ok else {
                 self.takes[key] = nil
-            }
-            if let saved {
-                self.onSaved?(saved)
-            }
-            if let saved, self.desired == .idle {
-                self.report(Self.describe(saved))
+                self.giveUp("The recording failed.")
                 return
             }
-            self.giveUp(saved.map { "The recording stopped. \(Self.describe($0))" } ?? "The recording failed.")
+            // The recognizer delivers the last sentence's words a moment after Stop.
+            self.report("Saving \(outputFileURL.deletingPathExtension().lastPathComponent)…")
+            self.listener.drain(timeout: 1.5) {
+                self.queue.async {
+                    self.finishSave(outputFileURL, finalSec: finalSec)
+                }
+            }
         }
+    }
+
+    private func finishSave(_ movieURL: URL, finalSec: Double) {
+        let saved = saveSidecar(at: movieURL, finalSec: finalSec)
+        onSaved?(saved)
+        if desired == .idle {
+            report(Self.describe(saved))
+            return
+        }
+        giveUp("The recording stopped. \(Self.describe(saved))")
     }
 
     /// Removes a thrown-away take's movie and sidecar, and its date folder if that leaves it empty,

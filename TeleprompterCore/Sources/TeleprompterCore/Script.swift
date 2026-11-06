@@ -6,10 +6,13 @@ public struct ScriptWord: Equatable, Sendable {
     public let text: String
     /// Index of the overlay line that holds this word.
     public let line: Int
+    /// Whether a space follows this word on screen. False between CJK characters.
+    public let spaceAfter: Bool
 
-    public init(text: String, line: Int) {
+    public init(text: String, line: Int, spaceAfter: Bool = true) {
         self.text = text
         self.line = line
+        self.spaceAfter = spaceAfter
     }
 }
 
@@ -56,9 +59,9 @@ public struct Script: Equatable, Sendable {
         }
 
         for paragraph in text.split(whereSeparator: \.isNewline) {
-            for token in paragraph.split(whereSeparator: \.isWhitespace) {
-                words.append(ScriptWord(text: String(token), line: lines.count))
-                if Self.endsSentence(token) {
+            for token in Words.tokens(paragraph) {
+                words.append(ScriptWord(text: token.text, line: lines.count, spaceAfter: token.spaceAfter))
+                if Self.endsSentence(token.text) {
                     closeLine()
                 }
             }
@@ -70,6 +73,11 @@ public struct Script: Equatable, Sendable {
 
     public var isEmpty: Bool {
         words.isEmpty
+    }
+
+    /// True for a mostly Chinese, Japanese, or Korean script, where each word is one character.
+    public var isMostlyCJK: Bool {
+        Words.isMostlyCJK(words.map(\.text))
     }
 
     /// Start stays blocked until the script has at least one word.
@@ -95,15 +103,22 @@ public struct Script: Equatable, Sendable {
             return ""
         }
         let line = lines[index]
-        return words[line.start..<line.end].map(\.text).joined(separator: " ")
+        var text = ""
+        for i in line.start..<line.end {
+            text += words[i].text
+            if i + 1 < line.end, words[i].spaceAfter {
+                text += " "
+            }
+        }
+        return text
     }
 
-    private static func endsSentence(_ token: Substring) -> Bool {
-        let trimmed = token.reversed().drop(while: { "\"'”’)]".contains($0) })
+    private static func endsSentence(_ token: String) -> Bool {
+        let trimmed = token.reversed().drop(while: { "\"'”’)]」』）》〉】".contains($0) })
         guard let last = trimmed.first else {
             return false
         }
-        return ".!?…".contains(last)
+        return ".!?…。！？；".contains(last)
     }
 }
 

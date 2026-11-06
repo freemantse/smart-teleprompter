@@ -75,8 +75,22 @@ public struct TakeLog: Equatable, Sendable {
     public private(set) var phase = SessionPhase.idle
     /// The microphone the take recorded from, and each change while it ran.
     public private(set) var audioInputs: [AudioInputStamp] = []
+    /// Words the recognizer heard, in time order.
+    public private(set) var words: [SpokenWord] = []
 
     public init() {}
+
+    /// Adds recognized words. Ignored before Start. Words that arrive just after Stop still
+    /// count, since the recognizer finishes its last utterance a moment later.
+    public mutating func hear(_ heard: [SpokenWord]) {
+        guard !events.isEmpty else {
+            return
+        }
+        for word in heard where word.start >= 0 {
+            let at = words.firstIndex(where: { $0.start > word.start }) ?? words.count
+            words.insert(word, at: at)
+        }
+    }
 
     /// Records a control at the movie's recorded duration, with the prompt cursor at that moment.
     /// Returns false and records nothing when the control does not change the phase,
@@ -157,48 +171,106 @@ public struct TakeLog: Equatable, Sendable {
     }
 }
 
-/// The JSON written next to `<dd_MM_yyyy>/take(N).mov` as `<dd_MM_yyyy>/take(N).json`.
-public struct TakeSidecar: Codable, Equatable, Sendable {
-    public static let currentVersion = 3
+/// Camera and file facts for the movie.
+public struct VideoInfo: Codable, Equatable, Sendable {
+    public let width: Int
+    public let height: Int
+    public let fps: Double
+    public let codec: String
+    public let mirrored: Bool
 
-    public let version: Int
+    public init(width: Int, height: Int, fps: Double, codec: String, mirrored: Bool) {
+        self.width = width
+        self.height = height
+        self.fps = (fps * 100).rounded() / 100
+        self.codec = codec
+        self.mirrored = mirrored
+    }
+}
+
+/// Facts about the take as a file.
+public struct TakeInfo: Codable, Equatable, Sendable {
     /// The take name, such as `take(3)`. Unique within its date folder.
     public let id: String
     public let movie: String
-    /// The date folder the take lives in, such as `07_11_2026`: the day Start was tapped.
+    /// The date folder, such as `07_11_2026`: the day Start was tapped.
     public let folder: String
     /// When Start was tapped, ISO-8601 with the local offset.
     public let recordedAt: String
-    /// The full script as typed.
-    public let script: String
-    /// The script words that event positions count. `position` 0 is before the first word.
-    public let scriptWords: [String]
+    /// The speech recognition language, such as `en-US` or `zh-HK`.
+    public let language: String
+    /// The saved movie's length. Paused stretches are not in it.
+    public let durationSec: Double
+    public let video: VideoInfo?
+    /// The microphone it started recording from.
+    public let mic: String?
+}
+
+/// The script as typed, and the words that `scriptIndex` and event positions count.
+public struct ScriptInfo: Codable, Equatable, Sendable {
+    public let text: String
+    /// One entry per script word; one per character for Chinese.
+    public let words: [String]
+}
+
+/// The JSON written next to `<dd_MM_yyyy>/take(N).mov` as `<dd_MM_yyyy>/take(N).json`.
+///
+/// Read `summary` first: it is small and says which line attempts to keep, where the
+/// silences and ad-libs are, and where Pause joined the movie. `words` and `events` are the
+/// facts it was built from. Every time is in seconds of the movie file.
+public struct TakeSidecar: Codable, Equatable, Sendable {
+    public static let currentVersion = 4
+
+    public let version: Int
+    public let take: TakeInfo
+    public let summary: TakeSummary
+    public let words: [SpokenWord]
+    public let script: ScriptInfo
     public let events: [TakeEvent]
     /// The microphone that recorded the movie, and each change while it ran.
     public let audioInputs: [AudioInputStamp]
 
+    /// Aligns `words` to the script and builds the summary.
     public init(
         id: String,
         script: Script,
         events: [TakeEvent],
         audioInputs: [AudioInputStamp] = [],
+        words: [SpokenWord] = [],
         folder: String = "",
-        recordedAt: String = ""
+        recordedAt: String = "",
+        language: String = "",
+        durationSec: Double? = nil,
+        video: VideoInfo? = nil
     ) {
+        let duration = Millis.round(durationSec ?? events.last?.tMediaSec ?? 0)
+        let indices = TakeSummary.align(script: script, words: words, from: events.first?.position ?? 0)
+        var aligned = words
+        for i in aligned.indices {
+            aligned[i].scriptIndex = indices[i]
+        }
         version = Self.currentVersion
-        self.id = id
-        movie = TakeFiles.movieName(id)
-        self.folder = folder
-        self.recordedAt = recordedAt
-        self.script = script.text
-        scriptWords = script.words.map(\.text)
+        take = TakeInfo(
+            id: id,
+            movie: TakeFiles.movieName(id),
+            folder: folder,
+            recordedAt: recordedAt,
+            language: language,
+            durationSec: duration,
+            video: video,
+            mic: audioInputs.first?.input.label
+        )
+        summary = TakeSummary.make(script: script, words: aligned, events: events, durationSec: duration)
+        self.words = aligned
+        self.script = ScriptInfo(text: script.text, words: script.words.map(\.text))
         self.events = events
         self.audioInputs = audioInputs
     }
 
+    /// Pretty JSON in field order: version, take, summary, words, script, events, audioInputs.
     public func encoded() throws -> Data {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
         return try encoder.encode(self)
     }
 
@@ -267,7 +339,7 @@ public enum TakeFiles {
     /// Writes `<id>.json` into `folder` and returns its URL.
     @discardableResult
     public static func write(_ sidecar: TakeSidecar, in folder: URL) throws -> URL {
-        let url = folder.appendingPathComponent(sidecarName(sidecar.id))
+        let url = folder.appendingPathComponent(sidecarName(sidecar.take.id))
         try sidecar.encoded().write(to: url, options: .atomic)
         return url
     }
