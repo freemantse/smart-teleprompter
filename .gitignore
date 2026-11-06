@@ -5,3 +5,5 @@ xcuserdata/
 *.xcuserstate
 .DS_Store
 build/
+*.xcworkspace/xcuserdata/
+Config/Local.xcconfig

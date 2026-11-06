@@ -1,0 +1,3 @@
+// Shared build settings (committed). Machine-specific values live in Local.xcconfig.
+// The leading "?" makes the include optional, so a fresh clone still builds.
+#include? "Local.xcconfig"
