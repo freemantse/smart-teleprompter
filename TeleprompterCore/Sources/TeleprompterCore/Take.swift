@@ -279,10 +279,10 @@ public struct TakeSidecar: Codable, Equatable, Sendable {
     }
 
     /// Pretty JSON in field order: version, take, summary, words, script, events, audioInputs.
+    /// Always in that order, with each word and event on one line (see `OrderedJSON`), so the
+    /// first lines of the file are the take facts and the summary.
     public func encoded() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
-        return try encoder.encode(self)
+        Data(try OrderedJSON.string(self).utf8)
     }
 
     public static func decode(_ data: Data) throws -> TakeSidecar {

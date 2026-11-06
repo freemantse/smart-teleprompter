@@ -131,6 +131,63 @@ final class TakeTests: XCTestCase {
         XCTAssertEqual(try TakeSidecar.decode(data), sidecar)
     }
 
+    private func sampleSidecar(words extra: [SpokenWord] = []) -> TakeSidecar {
+        var log = TakeLog()
+        log.record(.start, mediaSec: 0, position: 0, line: 0)
+        log.note(.advance(from: 0, to: 2), source: .speech, spoken: "Good morning", line: 0, mediaSec: 0.9)
+        log.record(.stop, mediaSec: 3.5, position: 2, line: 0)
+        let words = [
+            SpokenWord(text: "Good", start: 0.5, end: 0.75, conf: 0.94, utterance: 1),
+            SpokenWord(text: "morning", start: 0.8, end: 1.2, conf: 0.9, utterance: 1),
+        ] + extra
+        return TakeSidecar(
+            id: "take(1)",
+            script: Script("Good morning everyone. Welcome to the show."),
+            events: log.events,
+            words: words,
+            folder: "07_11_2026",
+            language: "en-US",
+            durationSec: 3.5,
+            video: VideoInfo(width: 1080, height: 1920, fps: 30, codec: "h264", mirrored: true)
+        )
+    }
+
+    func testSidecarJSONHasAFixedOrderWithSummaryFirstAndOneRecordPerLine() throws {
+        let sidecar = sampleSidecar()
+        let data = try sidecar.encoded()
+        XCTAssertEqual(data, try sidecar.encoded(), "the same take always writes the same bytes")
+        let text = try XCTUnwrap(String(data: data, encoding: .utf8))
+        let lines = text.split(separator: "\n").map(String.init)
+        let topKeys = lines.filter { $0.hasPrefix("  \"") }.map { $0.dropFirst(3).prefix(while: { $0 != "\"" }) }
+        XCTAssertEqual(topKeys, ["version", "take", "summary", "words", "script", "events", "audioInputs"])
+        let summaryLine = try XCTUnwrap(lines.firstIndex { $0.hasPrefix("  \"summary\"") })
+        XCTAssertLessThan(summaryLine, 15)
+        XCTAssertTrue(lines.contains(
+            "    { \"text\": \"Good\", \"start\": 0.5, \"end\": 0.75, \"conf\": 0.94, \"utterance\": 1, \"scriptIndex\": 0 },"
+        ), text)
+        XCTAssertTrue(lines.contains { $0.hasPrefix("    { \"kind\": \"advance\", \"tMediaSec\": 0.9,") }, text)
+        XCTAssertTrue(lines.contains("    \"video\": { \"width\": 1080, \"height\": 1920, \"fps\": 30, \"codec\": \"h264\", \"mirrored\": true }"), text)
+        XCTAssertEqual(try TakeSidecar.decode(data), sidecar)
+    }
+
+    func testSidecarJSONEscapesQuotesAndKeepsChineseReadable() throws {
+        let odd = SpokenWord(text: "他說\"好\"\\\n", start: 1.5, end: 1.8, conf: 0.5, utterance: 2)
+        let sidecar = sampleSidecar(words: [odd])
+        let data = try sidecar.encoded()
+        let text = try XCTUnwrap(String(data: data, encoding: .utf8))
+        XCTAssertTrue(text.contains("\"他說\\\"好\\\"\\\\\\n\""), text)
+        XCTAssertEqual(try TakeSidecar.decode(data), sidecar)
+        XCTAssertNotNil(try JSONSerialization.jsonObject(with: data))
+    }
+
+    func testLongPlainArraysWrap() throws {
+        let long = String(repeating: "大家好歡迎收看我的頻道。", count: 30)
+        let sidecar = TakeSidecar(id: "take(9)", script: Script(long), events: [])
+        let text = try XCTUnwrap(String(data: sidecar.encoded(), encoding: .utf8))
+        XCTAssertLessThanOrEqual(text.split(separator: "\n").map(\.count).max() ?? 0, 400)
+        XCTAssertEqual(try TakeSidecar.decode(sidecar.encoded()), sidecar)
+    }
+
     func testTimelineRecordsPromptMovesWithSpokenTextAndPosition() throws {
         let script = Script("Good morning. Welcome to the show.")
         var log = TakeLog()

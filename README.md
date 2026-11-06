@@ -89,7 +89,7 @@ Smart Teleprompter/        (Documents, as Files shows it)
 
 ### The take JSON (version 4)
 
-Every time is seconds in the saved movie file, the same clock `ffmpeg -ss/-to` and whisper use. Paused stretches are not in the movie. Read `summary` first: it is small and says what to keep and cut. `words` and `events` are the facts it was built from.
+Every time is seconds in the saved movie file, the same clock `ffmpeg -ss/-to` and whisper use. Paused stretches are not in the movie. Read `summary` first: it is small and says what to keep and cut. `words` and `events` are the facts it was built from. The keys are always in the order below, with `summary` right after `take`, and each word and event on one line, so the first screen of the file (or `head -60`) shows the take and its summary.
 
 ```json
 {
