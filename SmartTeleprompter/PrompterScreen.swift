@@ -19,8 +19,9 @@ struct PrompterScreen: View {
                 CameraPreview(layer: model.preview)
                     .ignoresSafeArea()
                 VStack(spacing: 10) {
+                    // Tall enough for the timer and the PAUSED badge under it, so the script never covers it.
                     DurationPill(seconds: model.elapsedSeconds, phase: model.phase)
-                        .frame(height: 34)
+                        .frame(height: 68, alignment: .top)
                     if scriptCollapsed {
                         chipRow {
                             CollapsedChip(title: "Script", systemImage: "text.alignleft") {
@@ -301,7 +302,7 @@ struct RecordControls: View {
                 model.send(main)
             } label: {
                 if paused {
-                    Self.face(circle: false, size: 66, ring: false)
+                    Self.face(circle: false, size: 66, ring: false, mark: 0.34)
                 } else {
                     Self.face(circle: !rolling, size: 82, ring: true)
                 }
@@ -327,12 +328,13 @@ struct RecordControls: View {
     }
 
     /// The round record face: a red circle (record, resume) or a red rounded square (stop)
-    /// on a dark disc. `ring` adds the light outline of the main button.
-    static func face(circle: Bool, size: CGFloat, ring: Bool) -> some View {
-        let shape = circle ? size * 0.8 : size * 0.46
+    /// on a dark disc. `ring` adds the light outline of the main button; `mark` overrides
+    /// how much of the disc the red shape fills.
+    static func face(circle: Bool, size: CGFloat, ring: Bool, mark: CGFloat? = nil) -> some View {
+        let shape = size * (mark ?? (circle ? 0.8 : 0.46))
         return ZStack {
             Circle()
-                .fill(.black.opacity(0.4))
+                .fill(.black.opacity(0.45))
             if ring {
                 Circle()
                     .strokeBorder(.white.opacity(circle ? 0.9 : 0.2), lineWidth: 4)
@@ -380,7 +382,7 @@ struct RecordControls: View {
             model.send(command)
         } label: {
             if paused {
-                Self.face(circle: true, size: 82, ring: true)
+                Self.face(circle: true, size: 82, ring: false)
             } else {
                 Image(systemName: "pause.fill")
                     .font(.system(size: 24, weight: .bold))
