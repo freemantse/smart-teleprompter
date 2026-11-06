@@ -58,8 +58,8 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
     /// and no sidecar is written.
     private var discarded: Set<String> = []
     private var onStatus: (@Sendable (String) -> Void)?
-    private var onSaved: (@Sendable (SavedTake) -> Void)?
     private var onEnded: (@Sendable () -> Void)?
+    private var onSettled: (@Sendable (SavedTake?) -> Void)?
 
     init(listener: Listener) {
         self.listener = listener
@@ -74,17 +74,19 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         })
     }
 
-    /// `status` gets each line for the status bar. `saved` fires once per take written to disk.
+    /// `status` gets each line for the status bar.
     /// `ended` fires when a take stops without the user tapping Stop, so the app can return to idle.
+    /// `settled` fires exactly once per take that Start began, when nothing more will happen to it:
+    /// with the saved take, or nil when it was deleted by the bin or failed. Start stays blocked until then.
     func bind(
         status: @escaping @Sendable (String) -> Void,
-        saved: @escaping @Sendable (SavedTake) -> Void,
-        ended: @escaping @Sendable () -> Void
+        ended: @escaping @Sendable () -> Void,
+        settled: @escaping @Sendable (SavedTake?) -> Void
     ) {
         queue.async {
             self.onStatus = status
-            self.onSaved = saved
             self.onEnded = ended
+            self.onSettled = settled
         }
     }
 
@@ -362,15 +364,19 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
     private func hear(utterance: Int, firstPTS: Double, segments: [HeardSegment]) {
         // The take whose recording began most recently before this utterance did. The
         // recognizer starts a moment before the movie, hence the one-second allowance.
+        // Failing that, the only take there is: Start waits until the last take settled, and
+        // words still out by then were abandoned, so no other take can have heard them.
         let owner = takes
             .filter { $0.value.anchors.first.map { $0.pts <= firstPTS + 1 } ?? false }
             .max { $0.value.anchors[0].pts < $1.value.anchors[0].pts }?
-            .key ?? active
+            .key ?? (takes.count == 1 ? takes.keys.first : nil)
         guard let owner, var take = takes[owner] else {
             return
         }
         let anchor = take.anchors.last(where: { $0.pts <= firstPTS + 1 }) ?? take.anchors.first
-        let base = max(0, anchor.map { $0.media + (firstPTS - $0.pts) } ?? 0)
+        // Not clamped: words spoken before the movie began come out negative, and the log
+        // drops or trims each one, instead of shifting the whole sentence later.
+        let base = anchor.map { $0.media + (firstPTS - $0.pts) } ?? 0
         take.log.hear(segments.map {
             SpokenWord(
                 text: $0.text,
@@ -396,10 +402,12 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         return "Saved \(saved.take) in \(saved.folderName).\(mic)\(log)"
     }
 
+    /// The take could not start or its movie failed: back to idle with nothing saved.
     private func giveUp(_ reason: String) {
         report(reason)
         desired = .idle
         onEnded?()
+        onSettled?(nil)
     }
 
     private func report(_ text: String) {
@@ -463,35 +471,43 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
             if self.active == key {
                 self.active = nil
             }
+            // Speech stops with the movie. A no-op after Stop, which already ended it.
+            self.listener.end()
             if self.discarded.remove(key) != nil {
                 self.takes[key] = nil
+                self.listener.abandon()
                 self.delete(outputFileURL)
                 return
             }
             let ok = Self.finished(error)
             guard ok else {
                 self.takes[key] = nil
+                self.listener.abandon()
                 self.giveUp("The recording failed.")
                 return
             }
+            // A movie that ended without Stop, for example on a full disk: back to idle now,
+            // and save it like any other take.
+            let unexpected = self.desired != .idle
+            if unexpected {
+                self.desired = .idle
+                self.onEnded?()
+            }
             // The recognizer delivers the last sentence's words a moment after Stop.
+            // Start stays blocked until `settled`, so the wait cannot overlap the next take.
             self.report("Saving \(outputFileURL.deletingPathExtension().lastPathComponent)…")
             self.listener.drain(timeout: 1.5) {
                 self.queue.async {
-                    self.finishSave(outputFileURL, finalSec: finalSec)
+                    self.finishSave(outputFileURL, finalSec: finalSec, unexpected: unexpected)
                 }
             }
         }
     }
 
-    private func finishSave(_ movieURL: URL, finalSec: Double) {
+    private func finishSave(_ movieURL: URL, finalSec: Double, unexpected: Bool) {
         let saved = saveSidecar(at: movieURL, finalSec: finalSec)
-        onSaved?(saved)
-        if desired == .idle {
-            report(Self.describe(saved))
-            return
-        }
-        giveUp("The recording stopped. \(Self.describe(saved))")
+        report((unexpected ? "The recording stopped. " : "") + Self.describe(saved))
+        onSettled?(saved)
     }
 
     /// Removes a thrown-away take's movie and sidecar, and its date folder if that leaves it empty,
@@ -513,6 +529,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         }
         let name = movieURL.deletingPathExtension().lastPathComponent
         report(failed ? "\(name) could not be fully deleted. Remove it in Files." : "Take deleted.")
+        onSettled?(nil)
     }
 
     private static func finished(_ error: Error?) -> Bool {

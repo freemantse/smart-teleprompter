@@ -239,6 +239,8 @@ final class TakeTests: XCTestCase {
         XCTAssertEqual(TakeFiles.nextTakeNumber(existing: ["take(1).mov", "take(1).json"]), 2)
         // A deleted take(2) is not reused.
         XCTAssertEqual(TakeFiles.nextTakeNumber(existing: ["take(1).mov", "take(3).json"]), 4)
+        // A binned take(3) leaves take(1) and take(2), so the next take is take(3) again.
+        XCTAssertEqual(TakeFiles.nextTakeNumber(existing: ["take(1).mov", "take(2).mov"]), 3)
         XCTAssertEqual(TakeFiles.nextTakeNumber(existing: [
             ".DS_Store", "notes.txt", "take().mov", "take(x).mov", "take(-2).mov", "take(0).mov", "Take(9).mov", "take(12)",
         ]), 13)

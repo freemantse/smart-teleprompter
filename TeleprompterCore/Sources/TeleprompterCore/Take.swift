@@ -82,11 +82,22 @@ public struct TakeLog: Equatable, Sendable {
 
     /// Adds recognized words. Ignored before Start. Words that arrive just after Stop still
     /// count, since the recognizer finishes its last utterance a moment later.
+    /// A word that ended before the movie began is dropped; one that straddles 0 starts at 0.
     public mutating func hear(_ heard: [SpokenWord]) {
         guard !events.isEmpty else {
             return
         }
-        for word in heard where word.start >= 0 {
+        for var word in heard where word.end > 0 {
+            if word.start < 0 {
+                word = SpokenWord(
+                    text: word.text,
+                    start: 0,
+                    end: word.end,
+                    conf: word.conf,
+                    utterance: word.utterance,
+                    scriptIndex: word.scriptIndex
+                )
+            }
             let at = words.firstIndex(where: { $0.start > word.start }) ?? words.count
             words.insert(word, at: at)
         }
@@ -244,7 +255,7 @@ public struct TakeSidecar: Codable, Equatable, Sendable {
         video: VideoInfo? = nil
     ) {
         let duration = Millis.round(durationSec ?? events.last?.tMediaSec ?? 0)
-        let indices = TakeSummary.align(script: script, words: words, from: events.first?.position ?? 0)
+        let indices = TakeSummary.align(script: script, words: words, events: events, from: events.first?.position ?? 0)
         var aligned = words
         for i in aligned.indices {
             aligned[i].scriptIndex = indices[i]
@@ -322,8 +333,8 @@ public enum TakeFiles {
         return number
     }
 
-    /// One past the highest take number among `existing` file names, so a deleted
-    /// take's number is never reused. 1 when the folder has no takes.
+    /// One past the highest take number among `existing` file names. 1 when the folder
+    /// has no takes. A binned take was never saved, so its number goes to the next take.
     public static func nextTakeNumber(existing: [String]) -> Int {
         (existing.compactMap(takeNumber(in:)).max() ?? 0) + 1
     }

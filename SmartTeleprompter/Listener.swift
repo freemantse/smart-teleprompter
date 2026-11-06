@@ -24,15 +24,17 @@ final class Listener: @unchecked Sendable {
     private var finishing: [Int: SFSpeechRecognitionTask] = [:]
     /// Utterances whose final result or error already arrived.
     private var ended: Set<Int> = []
+    /// Utterances given up on by `abandon`. Their final result, if it still comes, is ignored.
+    private var abandoned: Set<Int> = []
+    /// `drain` callbacks waiting for `finishing` to empty.
+    private var drainWaiters: [UUID: @Sendable () -> Void] = [:]
     private var onText: (@Sendable (String, Int) -> Void)?
     private var onWords: (@Sendable (Int, Double, [HeardSegment]) -> Void)?
 
+    /// With no recognizer for `locale`, voice follow is off and `problem` says why. There is no
+    /// English fallback: listening in English after 廣東話 was picked would follow nothing.
     init(locale: Locale = Locale.current) {
-        recognizer = Self.recognizer(for: locale)
-    }
-
-    private static func recognizer(for locale: Locale) -> SFSpeechRecognizer? {
-        SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+        recognizer = SFSpeechRecognizer(locale: locale)
     }
 
     /// The recognition language, such as `en-US` or `zh-HK`.
@@ -120,20 +122,45 @@ final class Listener: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Runs `then` once every ended utterance has delivered its final words, or after `timeout`.
+    /// Runs `then` once every ended utterance has delivered its final words. After `timeout`,
+    /// the ones still out are abandoned, so their words cannot land in a later take.
     func drain(timeout: TimeInterval, then: @escaping @Sendable () -> Void) {
-        let deadline = Date().addingTimeInterval(timeout)
-        func check() {
-            lock.lock()
-            let done = finishing.isEmpty
+        let id = UUID()
+        lock.lock()
+        guard !finishing.isEmpty else {
             lock.unlock()
-            if done || Date() >= deadline {
-                then()
-            } else {
-                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.05, execute: check)
-            }
+            then()
+            return
         }
-        check()
+        drainWaiters[id] = then
+        lock.unlock()
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) { [weak self] in
+            guard let self else {
+                return
+            }
+            self.lock.lock()
+            let waiter = self.drainWaiters.removeValue(forKey: id)
+            let cancelled = waiter != nil ? self.abandonLocked() : []
+            self.lock.unlock()
+            cancelled.forEach { $0.cancel() }
+            waiter?()
+        }
+    }
+
+    /// Gives up on every ended utterance still waiting for its final result.
+    func abandon() {
+        lock.lock()
+        let cancelled = abandonLocked()
+        lock.unlock()
+        cancelled.forEach { $0.cancel() }
+    }
+
+    /// Marks the finishing utterances abandoned and returns their tasks to cancel outside the lock.
+    private func abandonLocked() -> [SFSpeechRecognitionTask] {
+        abandoned.formUnion(finishing.keys)
+        let tasks = Array(finishing.values)
+        finishing.removeAll()
+        return tasks
     }
 
     /// Called on the capture audio queue for every audio buffer.
@@ -155,13 +182,20 @@ final class Listener: @unchecked Sendable {
         let onText = onText
         let onWords = onWords
         let start = firstPTS[current]
+        let dropped = abandoned.contains(current)
+        var waiters: [@Sendable () -> Void] = []
         if ended {
             finishing[current] = nil
             firstPTS[current] = nil
+            abandoned.remove(current)
             self.ended.insert(current)
+            if finishing.isEmpty {
+                waiters = Array(drainWaiters.values)
+                drainWaiters.removeAll()
+            }
         }
         lock.unlock()
-        if let result, result.isFinal, let start {
+        if !dropped, let result, result.isFinal, let start {
             let segments = result.bestTranscription.segments.map {
                 HeardSegment(text: $0.substring, offset: $0.timestamp, duration: $0.duration, confidence: Double($0.confidence))
             }
@@ -169,6 +203,8 @@ final class Listener: @unchecked Sendable {
                 onWords?(current, start, segments)
             }
         }
+        // After the words, so the capture queue hears them before it saves.
+        waiters.forEach { $0() }
         guard live else {
             return
         }

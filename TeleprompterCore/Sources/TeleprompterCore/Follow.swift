@@ -30,6 +30,7 @@ public enum Words {
         var tokens: [Token] = []
         var buffer = ""
         var spaced = true
+        var straightDoubleQuotes = 0
 
         func flush(spaceAfter: Bool) {
             if !buffer.isEmpty {
@@ -47,6 +48,18 @@ public enum Words {
                 spaced = true
                 continue
             }
+            // Straight quotes look the same open and closed: " alternates, and ' opens only
+            // after a space or at the start, so 他說"你好"。 keeps 。 on 好.
+            let opens: Bool
+            switch character {
+            case "\"":
+                straightDoubleQuotes += 1
+                opens = straightDoubleQuotes % 2 == 1
+            case "'":
+                opens = spaced
+            default:
+                opens = openers.contains(character)
+            }
             if isCJK(character) {
                 // Opening punctuation such as 「 belongs to the character after it.
                 var prefix = ""
@@ -60,7 +73,7 @@ public enum Words {
                 spaced = false
                 continue
             }
-            if buffer.isEmpty, !spaced, !tokens.isEmpty, !hasLetters(character), !openers.contains(character) {
+            if buffer.isEmpty, !spaced, !tokens.isEmpty, !hasLetters(character), !opens {
                 // Closing punctuation right after a token, such as 。 after a Chinese character.
                 tokens[tokens.count - 1].text.append(character)
                 continue
@@ -73,7 +86,8 @@ public enum Words {
     }
 
     /// Joins pieces of text the way they are written: a space between Latin words,
-    /// none next to a CJK character.
+    /// none next to a CJK character. This is for recognizer output, which has no source
+    /// whitespace to go by; script text uses each word's `spaceAfter` (`Script.lineWords`).
     public static func join(_ pieces: [String]) -> String {
         var out = ""
         for piece in pieces where !piece.isEmpty {
@@ -108,7 +122,29 @@ public enum Words {
         return cjk * 2 > texts.count
     }
 
-    private static let openers: Set<Character> = ["「", "『", "（", "《", "〈", "【", "〔", "“", "‘", "(", "[", "\"", "'"]
+    private static let openers: Set<Character> = ["「", "『", "（", "《", "〈", "【", "〔", "“", "‘", "(", "["]
+
+    /// Traditional-to-simplified results by token. ICU transforms are slow, and scripts and
+    /// transcripts reuse a small set of characters, so almost every lookup hits.
+    private static let hansLock = NSLock()
+    nonisolated(unsafe) private static var hansCache: [String: String] = [:]
+
+    private static func simplified(_ text: String) -> String {
+        hansLock.lock()
+        let cached = hansCache[text]
+        hansLock.unlock()
+        if let cached {
+            return cached
+        }
+        let result = text.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? text
+        hansLock.lock()
+        if hansCache.count >= 20_000 {
+            hansCache.removeAll(keepingCapacity: true)
+        }
+        hansCache[text] = result
+        hansLock.unlock()
+        return result
+    }
 
     private static func hasLetters(_ text: some StringProtocol) -> Bool {
         text.unicodeScalars.contains(where: CharacterSet.alphanumerics.contains)
@@ -124,7 +160,7 @@ public enum Words {
     public static func key(_ token: some StringProtocol) -> String {
         var folded = String(token).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
         if folded.contains(where: isCJK) {
-            folded = folded.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? folded
+            folded = simplified(folded)
         }
         var key = String(String.UnicodeScalarView(folded.unicodeScalars.filter(CharacterSet.alphanumerics.contains)))
             .lowercased()

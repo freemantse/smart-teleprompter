@@ -75,6 +75,14 @@ enum FollowMode: Equatable {
     case pace(reason: String)
 }
 
+/// What the app is finishing after a take stopped. Start waits until it is done.
+enum Busy: Equatable {
+    /// Waiting for the last words, then writing the JSON.
+    case saving
+    /// The bin: removing the movie.
+    case deleting
+}
+
 /// Runs one take on this device: the phase, the prompt cursor, the camera, and the voice follow.
 @MainActor
 final class PrompterModel: ObservableObject {
@@ -90,6 +98,8 @@ final class PrompterModel: ObservableObject {
     @Published private(set) var elapsedSeconds = 0
     /// The take that just finished saving, for the "Saved" toast.
     @Published private(set) var lastSaved: SavedTake?
+    /// Set from Stop until the take is saved or deleted, for the "Saving…" toast.
+    @Published private(set) var busy: Busy?
     @Published private(set) var language: SpeechLanguage
 
     let listener: Listener
@@ -130,14 +140,17 @@ final class PrompterModel: ObservableObject {
                     self?.status = text
                 }
             },
-            saved: { [weak self] take in
-                Task { @MainActor in
-                    self?.lastSaved = take
-                }
-            },
             ended: { [weak self] in
                 Task { @MainActor in
                     self?.endTake()
+                }
+            },
+            settled: { [weak self] take in
+                Task { @MainActor in
+                    self?.busy = nil
+                    if let take {
+                        self?.lastSaved = take
+                    }
                 }
             }
         )
@@ -236,7 +249,7 @@ final class PrompterModel: ObservableObject {
         guard phase.apply(command) != phase else {
             return false
         }
-        return command != .start || (script.canStart && cameraReady)
+        return command != .start || (script.canStart && cameraReady && busy == nil)
     }
 
     /// The bin: stops the take and deletes its movie and sidecar, back to how it was before Start.
@@ -260,7 +273,7 @@ final class PrompterModel: ObservableObject {
                 status = "Write a script first. Tap Script."
                 return
             }
-            guard cameraReady else {
+            guard cameraReady, busy == nil else {
                 return
             }
             // Chinese is about 260 characters a minute; English about 140 words.
@@ -279,6 +292,8 @@ final class PrompterModel: ObservableObject {
         listen(next)
         if next == .idle {
             cursor = 0
+            busy = discard ? .deleting : .saving
+            lastSaved = nil
         }
     }
 
@@ -311,6 +326,8 @@ final class PrompterModel: ObservableObject {
         phase = .idle
         cursor = 0
         holding = false
+        busy = .saving
+        lastSaved = nil
         listen(.idle)
         UIApplication.shared.isIdleTimerDisabled = false
     }

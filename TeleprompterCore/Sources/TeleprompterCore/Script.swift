@@ -98,19 +98,20 @@ public struct Script: Equatable, Sendable {
         return words[min(clamp(cursor), words.count - 1)].line
     }
 
-    public func lineText(_ index: Int) -> String {
+    /// The words of one line as shown on screen: each word's index and its text, with a
+    /// trailing space when one follows it on the line. Empty for an index out of range.
+    public func lineWords(_ index: Int) -> [(index: Int, text: String)] {
         guard lines.indices.contains(index) else {
-            return ""
+            return []
         }
         let line = lines[index]
-        var text = ""
-        for i in line.start..<line.end {
-            text += words[i].text
-            if i + 1 < line.end, words[i].spaceAfter {
-                text += " "
-            }
+        return (line.start..<line.end).map { i in
+            (i, words[i].text + (i + 1 < line.end && words[i].spaceAfter ? " " : ""))
         }
-        return text
+    }
+
+    public func lineText(_ index: Int) -> String {
+        lineWords(index).map(\.text).joined()
     }
 
     private static func endsSentence(_ token: String) -> Bool {

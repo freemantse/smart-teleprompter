@@ -98,17 +98,31 @@ public struct TakeSummary: Codable, Equatable, Sendable {
     /// Which script word each spoken word is, or nil when it is off script.
     ///
     /// Replays the words, one utterance at a time, through the same follower the prompt uses,
-    /// so a re-read maps to the earlier words and an ad-lib maps to nothing.
-    public static func align(script: Script, words: [SpokenWord], from cursor: Int = 0) -> [Int?] {
+    /// so a re-read maps to the earlier words and an ad-lib maps to nothing. Taps on a line in
+    /// `events` move the replay's cursor at the same movie time they moved the prompt.
+    public static func align(
+        script: Script,
+        words: [SpokenWord],
+        events: [TakeEvent] = [],
+        from cursor: Int = 0
+    ) -> [Int?] {
         guard !script.isEmpty else {
             return words.map { _ in nil }
         }
         let keys = script.words.map { Words.key($0.text) }
+        let taps = events.filter {
+            $0.source == .tap && ($0.kind == .advance || $0.kind == .jumpBack) && $0.position != nil
+        }
+        var nextTap = taps.startIndex
         var follower = ScriptFollower(script: script, cursor: cursor)
         var result: [Int?] = []
         var utterance: Int?
         var heard: [String] = []
         for word in words {
+            while nextTap < taps.endIndex, taps[nextTap].tMediaSec <= word.start {
+                _ = follower.jump(to: taps[nextTap].position ?? follower.cursor)
+                nextTap += 1
+            }
             if word.utterance != utterance {
                 utterance = word.utterance
                 heard = []

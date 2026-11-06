@@ -65,7 +65,12 @@ struct PrompterScreen: View {
                 .animation(.easeInOut(duration: 0.25), value: statusCollapsed)
             }
             .overlay(alignment: .top) {
-                if let saved = model.lastSaved {
+                if let busy = model.busy {
+                    BusyToast(busy: busy)
+                        .padding(.top, 52)
+                        .padding(.horizontal, 16)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                } else if let saved = model.lastSaved {
                     SavedToast(saved: saved) {
                         model.openInFiles(saved.folderURL)
                         model.dismissSaved()
@@ -82,6 +87,7 @@ struct PrompterScreen: View {
                 }
             }
             .animation(.spring(duration: 0.35), value: model.lastSaved)
+            .animation(.spring(duration: 0.35), value: model.busy)
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(model.phase != .idle)
@@ -398,7 +404,28 @@ struct RecordControls: View {
     }
 }
 
-/// Shown for a few seconds after Stop: which take was saved and where. Tap to open the folder.
+/// Shown from Stop until the take is saved or deleted. Record stays off meanwhile.
+struct BusyToast: View {
+    let busy: Busy
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .tint(.white)
+            Text(busy == .saving ? "Saving take…" : "Deleting take…")
+                .font(.subheadline.weight(.semibold))
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Shown for a few seconds after a take is saved: which take and where. Tap to open the folder.
 struct SavedToast: View {
     let saved: SavedTake
     let open: () -> Void
@@ -488,11 +515,9 @@ struct PromptOverlay: View {
     }
 
     private func line(_ index: Int, current: Int) -> Text {
-        let line = script.lines[index]
         var text = AttributedString()
-        for i in line.start..<line.end {
-            let spaced = i + 1 < line.end && script.words[i].spaceAfter
-            var word = AttributedString(script.words[i].text + (spaced ? " " : ""))
+        for (i, shown) in script.lineWords(index) {
+            var word = AttributedString(shown)
             let color: Color
             if i < cursor {
                 color = Color.white.opacity(0.38)

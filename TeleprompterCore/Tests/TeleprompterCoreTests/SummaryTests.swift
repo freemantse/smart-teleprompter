@@ -31,6 +31,34 @@ final class SummaryTests: XCTestCase {
         XCTAssertEqual(log.words.last?.text, "show", "the last words arrive just after Stop")
     }
 
+    func testHearClampsAWordThatStraddlesTheStartAndDropsOneBeforeIt() {
+        var log = TakeLog()
+        started(&log)
+        log.hear([
+            SpokenWord(text: "um", start: -0.6, end: -0.1, conf: 0.9, utterance: 1),
+            SpokenWord(text: "Good", start: -0.2, end: 0.3, conf: 0.9, utterance: 1),
+            SpokenWord(text: "morning", start: 0.3, end: 0.7, conf: 0.9, utterance: 1),
+        ])
+        XCTAssertEqual(log.words.map(\.text), ["Good", "morning"])
+        XCTAssertEqual(log.words.map(\.start), [0, 0.3])
+        XCTAssertEqual(log.words[0].end, 0.3)
+    }
+
+    func testTapOnALineFarAheadMovesTheAlignment() {
+        // 40 distinct two-letter words, so no two are "similar".
+        let vocabulary = Array("bcdfghjkl").flatMap { c in Array("aeiou").map { "\(c)\($0)" } }.prefix(40)
+        let long = Script(vocabulary.joined(separator: " ") + ".")
+        let read = vocabulary[30...35].joined(separator: " ")
+        let words = say("\(vocabulary[0]) \(vocabulary[1])", from: 0.5, utterance: 1) + say(read, from: 6, utterance: 2)
+        let events = [
+            TakeEvent(kind: .start, tMediaSec: 0, position: 0, line: 0),
+            TakeEvent(kind: .advance, tMediaSec: 5, position: 30, line: 0, from: 2, source: .tap),
+        ]
+        let aligned = TakeSummary.align(script: long, words: words, events: events)
+        XCTAssertEqual(aligned, [0, 1, 30, 31, 32, 33, 34, 35].map { Optional($0) })
+        XCTAssertEqual(TakeSummary.align(script: long, words: words).suffix(6).compactMap { $0 }, [], "without the tap, word31 is too far ahead")
+    }
+
     func testStraightReadAlignsOneToOneAndKeepsEachLine() {
         let words = say("Good morning everyone Welcome to the show", from: 0.5, utterance: 1)
         XCTAssertEqual(TakeSummary.align(script: script, words: words), [0, 1, 2, 3, 4, 5, 6].map { Optional($0) })

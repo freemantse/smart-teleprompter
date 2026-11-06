@@ -14,6 +14,15 @@ final class CJKTests: XCTestCase {
         XCTAssertEqual(Words.tokens("iPhone嘅camera").map(\.spaceAfter), [false, false, true])
     }
 
+    func testStraightQuotesAfterChineseKeepTheSentenceEnd() {
+        XCTAssertEqual(Words.tokens("他說\"你好\"。我們開始。").map(\.text), ["他", "說", "\"你", "好\"。", "我", "們", "開", "始。"])
+        let script = Script("他說\"你好\"。我們開始。")
+        XCTAssertEqual(script.lines.count, 2)
+        XCTAssertEqual(script.lineText(0), "他說\"你好\"。")
+        XCTAssertEqual(Words.tokens("佢話'得'。好").map(\.text), ["佢", "話'", "得'。", "好"])
+        XCTAssertEqual(Words.tokens("He said \"hi.\" Then don't 'go'.").map(\.text), ["He", "said", "\"hi.\"", "Then", "don't", "'go'."])
+    }
+
     func testEnglishTokensAreUnchanged() {
         XCTAssertEqual(Words.tokens("Hi — there, 2 you").map(\.text), ["Hi", "—", "there,", "2", "you"])
         XCTAssertEqual(Words.keys("Hi — there, 2 you"), ["hi", "there", "two", "you"])
