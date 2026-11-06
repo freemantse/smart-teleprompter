@@ -298,12 +298,18 @@ struct DurationPill: View {
 
 /// Camera-style transport. Idle: a red circle to start. Recording: a big red square to stop,
 /// pause on the left, bin on the right. Paused: a big red circle on the left to resume,
-/// a smaller stop in the centre, as the Camera app does.
+/// a smaller stop in the centre, as the Camera app does. Pause and resume morph in place:
+/// the stop shrinks as a whole to the side-button size while the pause disc grows into
+/// the red resume circle, and back again.
 struct RecordControls: View {
     @ObservedObject var model: PrompterModel
     @State private var confirmingDelete = false
 
     private static let red = DurationPill.red
+    /// The main button, and the slot every button sits in so centres never move.
+    private static let big: CGFloat = 82
+    /// The pause and bin discs, and the stop while paused.
+    private static let small: CGFloat = 60
 
     var body: some View {
         let rolling = model.phase != .idle
@@ -313,11 +319,9 @@ struct RecordControls: View {
             Button {
                 model.send(main)
             } label: {
-                if paused {
-                    Self.face(circle: false, size: 66, ring: false, mark: 0.34)
-                } else {
-                    Self.face(circle: !rolling, size: 82, ring: true)
-                }
+                // One view in every phase so SwiftUI animates the size rather than cross-fading.
+                Self.face(circle: !rolling, size: Self.big, ring: !paused)
+                    .scaleEffect(paused ? Self.small / Self.big : 1)
             }
             .buttonStyle(.plain)
             .disabled(!model.canSend(main))
@@ -334,23 +338,21 @@ struct RecordControls: View {
                 .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 82)
-        .animation(.spring(duration: 0.28), value: model.phase)
+        .frame(maxWidth: .infinity, minHeight: Self.big)
+        .animation(.smooth(duration: 0.4), value: model.phase)
         .sensoryFeedback(.impact(weight: .medium), trigger: model.phase)
     }
 
-    /// The round record face: a red circle (record, resume) or a red rounded square (stop)
-    /// on a dark disc. `ring` adds the light outline of the main button; `mark` overrides
-    /// how much of the disc the red shape fills.
-    static func face(circle: Bool, size: CGFloat, ring: Bool, mark: CGFloat? = nil) -> some View {
-        let shape = size * (mark ?? (circle ? 0.8 : 0.46))
+    /// The round record face: a red circle (record) or a red rounded square (stop) on a
+    /// dark disc. `ring` shows the light outline of the main button.
+    static func face(circle: Bool, size: CGFloat, ring: Bool) -> some View {
+        let shape = size * (circle ? 0.8 : 0.46)
         return ZStack {
             Circle()
                 .fill(.black.opacity(0.45))
-            if ring {
-                Circle()
-                    .strokeBorder(.white.opacity(circle ? 0.9 : 0.2), lineWidth: 4)
-            }
+            Circle()
+                .strokeBorder(.white.opacity(circle ? 0.9 : 0.2), lineWidth: 4)
+                .opacity(ring ? 1 : 0)
             RoundedRectangle(cornerRadius: circle ? shape / 2 : shape * 0.24, style: .continuous)
                 .fill(red)
                 .frame(width: shape, height: shape)
@@ -366,9 +368,10 @@ struct RecordControls: View {
             Image(systemName: "trash.fill")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 60, height: 60)
+                .frame(width: Self.small, height: Self.small)
                 .background(.black.opacity(0.45), in: Circle())
                 .contentShape(Circle())
+                .frame(width: Self.big, height: Self.big)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(model.text.deleteThisTake)
@@ -393,16 +396,26 @@ struct RecordControls: View {
         return Button {
             model.send(command)
         } label: {
-            if paused {
-                Self.face(circle: true, size: 82, ring: false)
-            } else {
+            // One view that morphs: the disc grows from the pause size to the main size
+            // while the red resume circle swells out of it and the pause glyph fades.
+            let size = paused ? Self.big : Self.small
+            ZStack {
+                Circle()
+                    .fill(.black.opacity(0.45))
+                Circle()
+                    .fill(Self.red)
+                    .padding(size * 0.1)
+                    .scaleEffect(paused ? 1 : 0.4)
+                    .opacity(paused ? 1 : 0)
                 Image(systemName: "pause.fill")
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(.white)
-                    .frame(width: 60, height: 60)
-                    .background(.black.opacity(0.45), in: Circle())
-                    .contentShape(Circle())
+                    .scaleEffect(paused ? 0.5 : 1)
+                    .opacity(paused ? 0 : 1)
             }
+            .frame(width: size, height: size)
+            .contentShape(Circle())
+            .frame(width: Self.big, height: Self.big)
         }
         .buttonStyle(.plain)
         .disabled(!model.canSend(command))
