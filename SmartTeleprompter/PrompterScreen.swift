@@ -10,6 +10,8 @@ struct PrompterScreen: View {
 
     static let fontRange = 14.0...44.0
     static let fontStep = 2.0
+    /// A red that stays readable on the dark panel.
+    static let warning = Color(red: 1, green: 0.42, blue: 0.4)
 
     var body: some View {
         GeometryReader { geo in
@@ -19,9 +21,10 @@ struct PrompterScreen: View {
                 CameraPreview(layer: model.preview)
                     .ignoresSafeArea()
                 VStack(spacing: 10) {
-                    // Tall enough for the timer and the PAUSED badge under it, so the script never covers it.
+                    // Grows only while paused, to fit the PAUSED badge under the timer, so the
+                    // script stays close to the lens while recording.
                     DurationPill(seconds: model.elapsedSeconds, phase: model.phase)
-                        .frame(height: 68, alignment: .top)
+                        .frame(height: model.phase == .paused ? 68 : 34, alignment: .top)
                     if scriptCollapsed {
                         chipRow {
                             CollapsedChip(title: "Script", systemImage: "text.alignleft") {
@@ -63,6 +66,7 @@ struct PrompterScreen: View {
                 .foregroundStyle(.white)
                 .animation(.easeInOut(duration: 0.25), value: scriptCollapsed)
                 .animation(.easeInOut(duration: 0.25), value: statusCollapsed)
+                .animation(.easeInOut(duration: 0.25), value: model.phase == .paused)
             }
             .overlay(alignment: .top) {
                 if let busy = model.busy {
@@ -119,11 +123,25 @@ struct PrompterScreen: View {
                 CollapseButton(label: "Collapse status") { statusCollapsed = true }
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
             }
-            if let followText {
+            if case .pace(let reason, true) = model.mode {
+                // The language is not installed: show the whole fix, in red, so it is not missed.
+                Label {
+                    Text("Fixed pace. \(reason)")
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Self.warning)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Self.warning.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Self.warning.opacity(0.6), lineWidth: 1))
+            } else if let followText {
                 Text(followText)
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack(alignment: .top, spacing: 8) {
                 MicLabel(input: model.input)
@@ -193,7 +211,7 @@ extension PrompterScreen {
                 return "Holding until you speak"
             }
             return nil
-        case .pace(let reason):
+        case .pace(let reason, _):
             return "Fixed pace. \(reason)"
         }
     }
@@ -466,12 +484,9 @@ struct PromptOverlay: View {
     /// The visible height, so the last line can still scroll up to the reading spot.
     var height: CGFloat = 300
 
-    /// Where the current line sits: a little above the middle plus one line, so several
-    /// earlier lines stay readable above it. One line is the same at any text size.
-    private var readingSpot: UnitPoint {
-        let oneLine = fontSize * 1.2 + fontSize * 0.45
-        return UnitPoint(x: 0, y: min(0.38 + oneLine / max(height, 1), 0.62))
-    }
+    /// Where the current line sits: a little above the middle, close to the lens, with
+    /// earlier lines still readable above it.
+    private let readingSpot = UnitPoint(x: 0, y: 0.38)
 
     static let accent = Color(red: 1, green: 0.71, blue: 0.28)
 
