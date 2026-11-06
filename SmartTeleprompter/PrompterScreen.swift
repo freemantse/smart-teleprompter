@@ -8,7 +8,7 @@ struct PrompterScreen: View {
     @AppStorage("scriptCollapsed") private var scriptCollapsed = false
     @AppStorage("statusCollapsed") private var statusCollapsed = false
 
-    static let fontRange = 20.0...64.0
+    static let fontRange = 14.0...44.0
     static let fontStep = 2.0
 
     var body: some View {
@@ -85,6 +85,7 @@ struct PrompterScreen: View {
         .preferredColorScheme(.dark)
         .statusBarHidden(model.phase != .idle)
         .task {
+            fontSize = min(max(fontSize, Self.fontRange.lowerBound), Self.fontRange.upperBound)
             await model.prepare()
         }
         .sheet(isPresented: $editing) {

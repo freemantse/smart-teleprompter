@@ -17,11 +17,11 @@ enum SpeechLanguage: String, CaseIterable, Identifiable {
         case .english:
             "English"
         case .cantonese:
-            "廣東話 Cantonese"
+            "廣東話"
         case .mandarinTraditional:
-            "普通話 Mandarin (繁體)"
+            "普通話（繁體）"
         case .mandarinSimplified:
-            "普通话 Mandarin (简体)"
+            "普通话（简体）"
         }
     }
 
