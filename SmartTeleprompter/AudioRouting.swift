@@ -14,7 +14,7 @@ enum AudioRouting {
             try session.setCategory(
                 .playAndRecord,
                 mode: .videoRecording,
-                options: [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker]
+                options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker]
             )
             try session.setActive(true)
         } catch {

@@ -46,6 +46,7 @@ final class PreviewHost: UIView {
 final class Rotation {
     private var coordinator: AVCaptureDevice.RotationCoordinator?
     private var observation: NSKeyValueObservation?
+    private weak var preview: AVCaptureVideoPreviewLayer?
 
     /// The rotation that makes a new recording come out level. Portrait is 90.
     var captureAngle: CGFloat {
@@ -55,19 +56,20 @@ final class Rotation {
     func track(_ camera: AVCaptureDevice, preview: AVCaptureVideoPreviewLayer) {
         let coordinator = AVCaptureDevice.RotationCoordinator(device: camera, previewLayer: preview)
         self.coordinator = coordinator
-        Self.apply(coordinator.videoRotationAngleForHorizonLevelPreview, to: preview)
-        observation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { [weak preview] coordinator, _ in
+        self.preview = preview
+        apply(coordinator.videoRotationAngleForHorizonLevelPreview)
+        // The closure captures only `self` (main-actor, so Sendable) and a plain angle,
+        // never the non-Sendable preview layer.
+        observation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { [weak self] coordinator, _ in
             let angle = coordinator.videoRotationAngleForHorizonLevelPreview
-            DispatchQueue.main.async {
-                if let preview {
-                    Self.apply(angle, to: preview)
-                }
+            Task { @MainActor in
+                self?.apply(angle)
             }
         }
     }
 
-    nonisolated private static func apply(_ angle: CGFloat, to preview: AVCaptureVideoPreviewLayer) {
-        guard let connection = preview.connection, connection.isVideoRotationAngleSupported(angle) else {
+    private func apply(_ angle: CGFloat) {
+        guard let connection = preview?.connection, connection.isVideoRotationAngleSupported(angle) else {
             return
         }
         connection.videoRotationAngle = angle
