@@ -147,11 +147,6 @@ struct PrompterScreen: View {
                 .buttonStyle(.bordered)
                 .disabled(fontSize <= Self.fontRange.lowerBound)
                 .accessibilityLabel("Smaller text")
-                Text("\(Int(fontSize))")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.75))
-                    .frame(minWidth: 22)
-                    .accessibilityLabel("Text size \(Int(fontSize))")
                 Button {
                     fontSize = min(Self.fontRange.upperBound, fontSize + Self.fontStep)
                 } label: {
