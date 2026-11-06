@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the Smart Teleprompter app icon and writes the full iOS AppIcon set.
 
-The mark is a camera viewfinder with prompt lines inside it: read lines dim,
+The mark is prompt lines on a dark blue gradient: read lines dim,
 the current line amber, and a red record dot. It has no text.
 
 Run from the repo root:  python3 scripts/make_app_icon.py
@@ -31,18 +31,6 @@ def draw_master():
 
     d = ImageDraw.Draw(img, "RGBA")
     s = lambda v: round(v * SS)  # noqa: E731
-
-    # Viewfinder corner brackets.
-    inset, arm, stroke = 168, 150, 34
-    white = (236, 240, 248, 255)
-    lo, hi = inset, MASTER - inset
-    for cx, cy, dx, dy in ((lo, lo, 1, 1), (hi, lo, -1, 1), (lo, hi, 1, -1), (hi, hi, -1, -1)):
-        x0, x1 = sorted((cx, cx + dx * arm))
-        y0, y1 = sorted((cy, cy + dy * stroke))
-        d.rounded_rectangle([s(x0), s(y0), s(x1), s(y1)], radius=s(stroke / 2), fill=white)
-        x0, x1 = sorted((cx, cx + dx * stroke))
-        y0, y1 = sorted((cy, cy + dy * arm))
-        d.rounded_rectangle([s(x0), s(y0), s(x1), s(y1)], radius=s(stroke / 2), fill=white)
 
     # Prompt lines: read (dim), current (amber), upcoming (light).
     left, bar = 268, 58

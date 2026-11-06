@@ -20,6 +20,10 @@ final class PrompterModel: ObservableObject {
     @Published private(set) var mode = FollowMode.pace(reason: "Checking speech recognition.")
     @Published private(set) var holding = false
     @Published private(set) var input: AudioInput?
+    /// Whole seconds in the movie so far. Paused time is not counted, as in the saved file.
+    @Published private(set) var elapsedSeconds = 0
+    /// The take that just finished saving, for the "Saved" toast.
+    @Published private(set) var lastSaved: SavedTake?
 
     let listener: Listener
     let capture: Capture
@@ -31,6 +35,11 @@ final class PrompterModel: ObservableObject {
     private var ticker: Timer?
     private var lastTick: TimeInterval?
     private var routeObserver: NSObjectProtocol?
+    /// Rolled time before the current stretch, and when the current stretch began.
+    private var banked: TimeInterval = 0
+    private var rollStart: TimeInterval?
+    /// Where the prompt was when Start was tapped, so a deleted take puts it back.
+    private var startCursor = 0
 
     private static let scriptKey = "script"
 
@@ -46,6 +55,11 @@ final class PrompterModel: ObservableObject {
             status: { [weak self] text in
                 Task { @MainActor in
                     self?.status = text
+                }
+            },
+            saved: { [weak self] take in
+                Task { @MainActor in
+                    self?.lastSaved = take
                 }
             },
             ended: { [weak self] in
@@ -134,7 +148,18 @@ final class PrompterModel: ObservableObject {
         return command != .start || (script.canStart && cameraReady)
     }
 
-    func send(_ command: SessionCommand) {
+    /// The bin: stops the take and deletes its movie and sidecar, back to how it was before Start.
+    func discardTake() {
+        guard phase != .idle else {
+            return
+        }
+        let restore = startCursor
+        send(.stop, discard: true)
+        cursor = restore
+        status = "Deleting the take."
+    }
+
+    func send(_ command: SessionCommand, discard: Bool = false) {
         let next = phase.apply(command)
         guard next != phase else {
             return
@@ -148,15 +173,17 @@ final class PrompterModel: ObservableObject {
                 return
             }
             pace.reset()
+            startCursor = cursor
             follower = ScriptFollower(script: script, cursor: cursor)
             refreshRoute(reason: "start")
         }
+        clock(next)
         phase = next
         lastTick = nil
         holding = false
         status = next.label
         UIApplication.shared.isIdleTimerDisabled = next != .idle
-        capture.follow(next, angle: rotation.captureAngle, script: script, position: cursor)
+        capture.follow(next, angle: rotation.captureAngle, script: script, position: cursor, discard: discard)
         listen(next)
         if next == .idle {
             cursor = 0
@@ -188,11 +215,72 @@ final class PrompterModel: ObservableObject {
         guard phase != .idle else {
             return
         }
+        clock(.idle)
         phase = .idle
         cursor = 0
         holding = false
         listen(.idle)
         UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    /// Starts, freezes, or clears the duration shown while recording.
+    private func clock(_ next: SessionPhase) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if phase == .idle, next == .recording {
+            banked = 0
+            elapsedSeconds = 0
+        }
+        if let rollStart, next != .recording {
+            banked += now - rollStart
+            self.rollStart = nil
+        } else if next == .recording, rollStart == nil {
+            rollStart = now
+        }
+        if next == .idle {
+            rollStart = nil
+        } else {
+            updateElapsed(at: now)
+        }
+    }
+
+    private func updateElapsed(at now: TimeInterval) {
+        let seconds = Int(banked + (rollStart.map { now - $0 } ?? 0))
+        if seconds != elapsedSeconds {
+            elapsedSeconds = seconds
+        }
+    }
+
+    func dismissSaved() {
+        lastSaved = nil
+    }
+
+    /// Opens the Files app at today's date folder, or at the app's folder of all dates
+    /// when nothing was recorded today.
+    func openTodayFolder() {
+        guard
+            let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        else {
+            return
+        }
+        let today = TakeFiles.dayFolder(in: documents, for: Date())
+        var isFolder: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: today.path, isDirectory: &isFolder) && isFolder.boolValue
+        openInFiles(exists ? today : documents)
+    }
+
+    func openInFiles(_ folder: URL) {
+        let link = folder.absoluteString.replacingOccurrences(of: "file://", with: "shareddocuments://")
+        guard let url = URL(string: link) else {
+            return
+        }
+        UIApplication.shared.open(url) { [weak self] opened in
+            guard !opened else {
+                return
+            }
+            MainActor.assumeIsolated {
+                self?.status = "Open the Files app: On My iPhone > Smart Teleprompter."
+            }
+        }
     }
 
     /// Speech runs only while rolling. Pause stops it, so the prompt cannot move.
@@ -244,6 +332,7 @@ final class PrompterModel: ObservableObject {
         guard phase.promptRuns else {
             return
         }
+        updateElapsed(at: now)
         if usesVoice {
             if let move = follower.tick(at: now) {
                 apply(move)

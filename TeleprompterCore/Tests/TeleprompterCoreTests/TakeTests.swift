@@ -86,14 +86,24 @@ final class TakeTests: XCTestCase {
         log.record(.pause, mediaSec: 1.25)
         log.record(.resume, mediaSec: 1.25)
         log.record(.stop, mediaSec: 3.5)
-        let sidecar = TakeSidecar(id: "ABC", script: Script("Hi there."), events: log.events)
+        let sidecar = TakeSidecar(
+            id: "take(2)",
+            script: Script("Hi there."),
+            events: log.events,
+            folder: "07_11_2026",
+            recordedAt: "2026-11-07T09:30:00+08:00"
+        )
         let data = try sidecar.encoded()
 
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(Set(object.keys), ["version", "id", "movie", "script", "scriptWords", "events", "audioInputs"])
-        XCTAssertEqual(object["version"] as? Int, 2)
-        XCTAssertEqual(object["id"] as? String, "ABC")
-        XCTAssertEqual(object["movie"] as? String, "ABC.mov")
+        XCTAssertEqual(Set(object.keys), [
+            "version", "id", "movie", "folder", "recordedAt", "script", "scriptWords", "events", "audioInputs",
+        ])
+        XCTAssertEqual(object["version"] as? Int, 3)
+        XCTAssertEqual(object["id"] as? String, "take(2)")
+        XCTAssertEqual(object["movie"] as? String, "take(2).mov")
+        XCTAssertEqual(object["folder"] as? String, "07_11_2026")
+        XCTAssertEqual(object["recordedAt"] as? String, "2026-11-07T09:30:00+08:00")
         XCTAssertEqual(object["script"] as? String, "Hi there.")
         XCTAssertEqual(object["scriptWords"] as? [String], ["Hi", "there."])
         let events = try XCTUnwrap(object["events"] as? [[String: Any]])
@@ -175,19 +185,54 @@ final class TakeTests: XCTestCase {
         let documents = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: documents) }
-        let folder = TakeFiles.folder(in: documents)
-        XCTAssertEqual(folder.lastPathComponent, "Takes")
+        let hk = try XCTUnwrap(TimeZone(identifier: "Asia/Hong_Kong"))
+        let start = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-07T01:30:00Z"))
+        let folder = TakeFiles.dayFolder(in: documents, for: start, timeZone: hk)
+        XCTAssertEqual(folder.lastPathComponent, "07_11_2026")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
-        let id = UUID().uuidString
+        let id = TakeFiles.takeID(1)
         let sidecar = TakeSidecar(id: id, script: Script("Go."), events: [
             TakeEvent(kind: .start, tMediaSec: 0),
             TakeEvent(kind: .stop, tMediaSec: 2),
-        ])
+        ], folder: folder.lastPathComponent, recordedAt: TakeFiles.timestamp(start, timeZone: hk))
         let url = try TakeFiles.write(sidecar, in: folder)
 
-        XCTAssertEqual(url, folder.appendingPathComponent("\(id).json"))
-        XCTAssertEqual(sidecar.movie, "\(id).mov")
+        XCTAssertEqual(url, folder.appendingPathComponent("take(1).json"))
+        XCTAssertEqual(sidecar.movie, "take(1).mov")
+        XCTAssertEqual(sidecar.recordedAt, "2026-11-07T09:30:00+08:00")
         XCTAssertEqual(try TakeSidecar.decode(Data(contentsOf: url)), sidecar)
+    }
+
+    func testDayFolderIsTheLocalStartDate() throws {
+        let hk = try XCTUnwrap(TimeZone(identifier: "Asia/Hong_Kong"))
+        let iso = ISO8601DateFormatter()
+        // 23:59 local on 7 Nov. A take started then stays in 07_11_2026 even if it runs past midnight.
+        let late = try XCTUnwrap(iso.date(from: "2026-11-07T15:59:00Z"))
+        XCTAssertEqual(TakeFiles.dayFolderName(for: late, timeZone: hk), "07_11_2026")
+        let nextDay = try XCTUnwrap(iso.date(from: "2026-11-07T16:00:00Z"))
+        XCTAssertEqual(TakeFiles.dayFolderName(for: nextDay, timeZone: hk), "08_11_2026")
+        let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        XCTAssertEqual(TakeFiles.dayFolderName(for: late, timeZone: utc), "07_11_2026")
+        let january = try XCTUnwrap(iso.date(from: "2027-01-03T12:00:00Z"))
+        XCTAssertEqual(TakeFiles.dayFolderName(for: january, timeZone: utc), "03_01_2027")
+    }
+
+    func testNextTakeNumberIsOnePastTheHighest() {
+        XCTAssertEqual(TakeFiles.nextTakeNumber(existing: []), 1)
+        XCTAssertEqual(TakeFiles.nextTakeNumber(existing: ["take(1).mov", "take(1).json"]), 2)
+        // A deleted take(2) is not reused.
+        XCTAssertEqual(TakeFiles.nextTakeNumber(existing: ["take(1).mov", "take(3).json"]), 4)
+        XCTAssertEqual(TakeFiles.nextTakeNumber(existing: [
+            ".DS_Store", "notes.txt", "take().mov", "take(x).mov", "take(-2).mov", "take(0).mov", "Take(9).mov", "take(12)",
+        ]), 13)
+    }
+
+    func testTakeNames() {
+        XCTAssertEqual(TakeFiles.takeID(7), "take(7)")
+        XCTAssertEqual(TakeFiles.movieName("take(7)"), "take(7).mov")
+        XCTAssertEqual(TakeFiles.sidecarName("take(7)"), "take(7).json")
+        XCTAssertEqual(TakeFiles.takeNumber(in: "take(42).mov"), 42)
+        XCTAssertNil(TakeFiles.takeNumber(in: "take(4)2.mov"))
     }
 }

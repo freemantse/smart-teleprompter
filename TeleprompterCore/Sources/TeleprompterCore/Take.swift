@@ -157,13 +157,18 @@ public struct TakeLog: Equatable, Sendable {
     }
 }
 
-/// The JSON written next to `Takes/<id>.mov` as `Takes/<id>.json`.
+/// The JSON written next to `<dd_MM_yyyy>/take(N).mov` as `<dd_MM_yyyy>/take(N).json`.
 public struct TakeSidecar: Codable, Equatable, Sendable {
-    public static let currentVersion = 2
+    public static let currentVersion = 3
 
     public let version: Int
+    /// The take name, such as `take(3)`. Unique within its date folder.
     public let id: String
     public let movie: String
+    /// The date folder the take lives in, such as `07_11_2026`: the day Start was tapped.
+    public let folder: String
+    /// When Start was tapped, ISO-8601 with the local offset.
+    public let recordedAt: String
     /// The full script as typed.
     public let script: String
     /// The script words that event positions count. `position` 0 is before the first word.
@@ -172,10 +177,19 @@ public struct TakeSidecar: Codable, Equatable, Sendable {
     /// The microphone that recorded the movie, and each change while it ran.
     public let audioInputs: [AudioInputStamp]
 
-    public init(id: String, script: Script, events: [TakeEvent], audioInputs: [AudioInputStamp] = []) {
+    public init(
+        id: String,
+        script: Script,
+        events: [TakeEvent],
+        audioInputs: [AudioInputStamp] = [],
+        folder: String = "",
+        recordedAt: String = ""
+    ) {
         version = Self.currentVersion
         self.id = id
         movie = TakeFiles.movieName(id)
+        self.folder = folder
+        self.recordedAt = recordedAt
         self.script = script.text
         scriptWords = script.words.map(\.text)
         self.events = events
@@ -193,15 +207,57 @@ public struct TakeSidecar: Codable, Equatable, Sendable {
     }
 }
 
+/// Where takes go: `Documents/<dd_MM_yyyy>/take(N).mov` and `take(N).json`,
+/// dated by the day Start was tapped.
 public enum TakeFiles {
-    public static let folderName = "Takes"
+    public static let movieExtension = "mov"
 
-    public static func folder(in documents: URL) -> URL {
-        documents.appendingPathComponent(folderName, isDirectory: true)
+    /// The date folder name for a take started at `date`, such as `07_11_2026`.
+    public static func dayFolderName(for date: Date, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let parts = calendar.dateComponents([.day, .month, .year], from: date)
+        return String(format: "%02d_%02d_%04d", parts.day ?? 0, parts.month ?? 0, parts.year ?? 0)
+    }
+
+    public static func dayFolder(in documents: URL, for date: Date, timeZone: TimeZone = .current) -> URL {
+        documents.appendingPathComponent(dayFolderName(for: date, timeZone: timeZone), isDirectory: true)
+    }
+
+    /// ISO-8601 start time with the local offset, for the sidecar.
+    public static func timestamp(_ date: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = timeZone
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.string(from: date)
+    }
+
+    /// `take(3)` for 3.
+    public static func takeID(_ number: Int) -> String {
+        "take(\(number))"
+    }
+
+    /// The take number in a name such as `take(3).mov` or `take(3).json`, or nil.
+    public static func takeNumber(in name: String) -> Int? {
+        let stem = (name as NSString).deletingPathExtension
+        guard stem.hasPrefix("take("), stem.hasSuffix(")") else {
+            return nil
+        }
+        let digits = stem.dropFirst("take(".count).dropLast()
+        guard !digits.isEmpty, digits.allSatisfy(\.isASCIIDigit), let number = Int(digits), number > 0 else {
+            return nil
+        }
+        return number
+    }
+
+    /// One past the highest take number among `existing` file names, so a deleted
+    /// take's number is never reused. 1 when the folder has no takes.
+    public static func nextTakeNumber(existing: [String]) -> Int {
+        (existing.compactMap(takeNumber(in:)).max() ?? 0) + 1
     }
 
     public static func movieName(_ id: String) -> String {
-        "\(id).mov"
+        "\(id).\(movieExtension)"
     }
 
     public static func sidecarName(_ id: String) -> String {
@@ -214,5 +270,11 @@ public enum TakeFiles {
         let url = folder.appendingPathComponent(sidecarName(sidecar.id))
         try sidecar.encoded().write(to: url, options: .atomic)
         return url
+    }
+}
+
+private extension Character {
+    var isASCIIDigit: Bool {
+        ("0"..."9").contains(self)
     }
 }

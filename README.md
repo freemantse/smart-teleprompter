@@ -16,12 +16,16 @@ iPhone stays portrait. iPad runs full screen in any orientation.
 ## Run a take
 
 1. Run on an iPhone or iPad. Allow the camera, the microphone, and speech recognition.
-2. Tap **Script** to write what you will say. The script is kept between launches. An empty script keeps Start disabled.
-3. Tap **Start** and read. The prompt follows your voice, and the next word is amber. When you stop talking, the prompt holds. When you go back and read an earlier line again, the prompt jumps back to it.
-4. Tap **Pause**. The prompt and the movie freeze together. Tap **Resume** to continue both.
-5. Tap **Stop**. The prompt returns to the top, and the movie is saved.
+2. Tap **Script** to write what you will say. The script is kept between launches. An empty script keeps the record button disabled.
+3. Tap the red **record** circle and read. It turns into a red square (Stop), and a red timer at the top shows the recorded time. The prompt follows your voice, and the next word is amber. When you stop talking, the prompt holds. When you go back and read an earlier line again, the prompt jumps back to it.
+4. Tap the **pause** button at the bottom left. The prompt, the movie and the timer freeze together. The button becomes a red dot; tap it to resume.
+5. Tap the red **square**. The prompt returns to the top, the movie is saved, and a toast shows "Saved as take(N) in dd_MM_yyyy". Tap the toast to open that folder in Files.
 
-Tap any line to move the prompt there, except while paused.
+To throw a take away, tap the **bin** at the bottom right while recording or paused, then **Delete Take**. The recording stops, its `.mov` and `.json` are deleted (and the date folder too, if that leaves it empty), and the prompt goes back to where it was at Start. The next take reuses the number.
+
+Tap any line to move the prompt there, except while paused. The current line sits a little above the middle of the script box, so the lines before it stay readable.
+
+Both panels fold away with the chevron in their corner, so you can check your framing. A folded panel becomes a small **Script** or **Status** chip on the right edge; tap it to open the panel again. The prompt keeps following while folded.
 
 ## Microphone and DJI proof
 
@@ -30,17 +34,18 @@ The app sets the audio session itself (`playAndRecord`, `videoRecording` mode, B
 Proof that the connected DJI mic is the recorded route, in three places:
 
 1. The overlay shows `Mic: <port name> · <kind>`, for example `Mic: DJI Mic 2 · USB`, in green when the input is external. It updates on every route change.
-2. Each route read is logged with `os.Logger`, subsystem `app.smartteleprompter`, category `audio`: at launch, at Start, and on each change. Start also logs `Take <id> records from DJI Mic 2 · USB [USBAudio]`. Watch it in Console.app with the device selected, filtered by that subsystem.
+2. Each route read is logged with `os.Logger`, subsystem `app.smartteleprompter`, category `audio`: at launch, at Start, and on each change. Start also logs `Take <dd_MM_yyyy>/take(N) records from DJI Mic 2 · USB [USBAudio]`. Watch it in Console.app with the device selected, filtered by that subsystem.
 3. The sidecar has `audioInputs`: the input at `tMediaSec` 0 and each change during the take, with `name`, `port` (the raw `AVAudioSession.Port`), and `kind`. The status line after Stop ends with `Mic: <label>.`
 
 The speech recognizer hears the same capture-session audio, so voice follow also listens through the DJI mic.
 
 ## Polish
 
-- Text size buttons next to Script. The size is kept between launches.
+- Text size buttons in the status panel, in 2-point steps from 20 to 64. The size is kept between launches.
+- The folder button opens today's date folder in Files, or the Smart Teleprompter folder of all dates when nothing was recorded today.
 - The screen does not dim while a take is open.
 - The status bar hides during a take.
-- Takes show in the Files app under On My iPhone (or iPad) > Smart Teleprompter > Takes.
+- Takes show in the Files app under On My iPhone (or iPad) > Smart Teleprompter > `<dd_MM_yyyy>`.
 
 ## Voice follow
 
@@ -58,15 +63,29 @@ The prompt moves at a fixed 140 words a minute instead when speech recognition i
 
 ## Where the take lands
 
-On Stop, the app writes `Takes/<id>.mov` and `Takes/<id>.json` in its Documents folder. `<id>` is a new UUID for that take. The status line names both files.
+On Stop, the app writes `<dd_MM_yyyy>/take(N).mov` and `<dd_MM_yyyy>/take(N).json` in its Documents folder:
+
+```
+Smart Teleprompter/        (Documents, as Files shows it)
+  07_11_2026/
+    take(1).mov  take(1).json
+    take(2).mov  take(2).json
+```
+
+- The folder is the date Start was tapped, so a take that runs past midnight stays with its start date.
+- `N` is one past the highest take number in that folder, so a deleted take's number is not reused.
+- Takes from before this layout stay in `Takes/` with UUID names.
+- Movies are QuickTime `.mov` with H.264 video and AAC audio, which every common editor and `ffmpeg` read. `ffmpeg -i "take(1).mov" -c copy take1.mp4` remuxes to MP4 without re-encoding. Quote the names in a shell because of the parentheses.
 
 The sidecar holds the full script and the take's timeline:
 
 ```json
 {
-  "version" : 2,
-  "id" : "<id>",
-  "movie" : "<id>.mov",
+  "version" : 3,
+  "id" : "take(1)",
+  "movie" : "take(1).mov",
+  "folder" : "07_11_2026",
+  "recordedAt" : "2026-11-07T09:30:00+08:00",
   "script" : "Good morning. Welcome to the show.",
   "scriptWords" : [ "Good", "morning.", "Welcome", "to", "the", "show." ],
   "events" : [
@@ -137,7 +156,7 @@ Linux cannot compile SwiftUI, AVFoundation, or Speech. The app sources were only
 - The home screen shows Smart Teleprompter with the icon, on iPhone and iPad.
 - The capture session accepts the movie output and the audio data output together. If it does not, the status line says "Fixed pace" with the reason, and the app still records.
 - Voice follow on a real voice: follow, hold after silence, jump back after an earlier line, and recognizer latency.
-- Pause freezes the prompt and the movie; `Takes/<id>.mov` has no paused stretch; each `tMediaSec` matches the movie when scrubbed.
+- Pause freezes the prompt and the movie; `take(N).mov` has no paused stretch; each `tMediaSec` matches the movie when scrubbed.
 - iPad landscape movies come out level.
 - With a DJI receiver plugged in (USB-C or Lightning) and with a DJI mic over Bluetooth: the overlay shows it, Console shows the log line, the sidecar `audioInputs` names it, and the movie audio is from it. Unplugging mid-take records a change to the built-in mic.
-- Takes show in the Files app.
+- Takes show in the Files app in the date folder, numbered take(1), take(2), …; the folder button and the saved toast open it.
