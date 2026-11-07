@@ -6,10 +6,13 @@ public struct ScriptWord: Equatable, Sendable {
     public let text: String
     /// Index of the overlay line that holds this word.
     public let line: Int
+    /// Whether a space follows this word on screen. False between CJK characters.
+    public let spaceAfter: Bool
 
-    public init(text: String, line: Int) {
+    public init(text: String, line: Int, spaceAfter: Bool = true) {
         self.text = text
         self.line = line
+        self.spaceAfter = spaceAfter
     }
 }
 
@@ -36,6 +39,12 @@ public struct Script: Equatable, Sendable {
     Tap Start to roll. Tap Pause to freeze the prompt and the video together. Tap Resume to continue both.
 
     Tap Stop to save the take. Tap Script to write your own words.
+
+    While you read, the prompt follows your voice. If you skip a line or stop to think, it waits for you instead of running ahead. When you pick the thread up again, it finds your place and carries on.
+
+    Try reading this out loud at your normal pace. Speak clearly, look toward the lens, and let the words move with you. If you stumble, simply say the line again and the prompt will catch up.
+
+    A good take is not a perfect take. It is one that sounds like you, so relax your shoulders, take a breath, and enjoy the moment. When you are ready, tap Stop and review what you recorded.
     """
 
     public let text: String
@@ -56,9 +65,9 @@ public struct Script: Equatable, Sendable {
         }
 
         for paragraph in text.split(whereSeparator: \.isNewline) {
-            for token in paragraph.split(whereSeparator: \.isWhitespace) {
-                words.append(ScriptWord(text: String(token), line: lines.count))
-                if Self.endsSentence(token) {
+            for token in Words.tokens(paragraph) {
+                words.append(ScriptWord(text: token.text, line: lines.count, spaceAfter: token.spaceAfter))
+                if Self.endsSentence(token.text) {
                     closeLine()
                 }
             }
@@ -70,6 +79,11 @@ public struct Script: Equatable, Sendable {
 
     public var isEmpty: Bool {
         words.isEmpty
+    }
+
+    /// True for a mostly Chinese, Japanese, or Korean script, where each word is one character.
+    public var isMostlyCJK: Bool {
+        Words.isMostlyCJK(words.map(\.text))
     }
 
     /// Start stays blocked until the script has at least one word.
@@ -90,20 +104,28 @@ public struct Script: Equatable, Sendable {
         return words[min(clamp(cursor), words.count - 1)].line
     }
 
-    public func lineText(_ index: Int) -> String {
+    /// The words of one line as shown on screen: each word's index and its text, with a
+    /// trailing space when one follows it on the line. Empty for an index out of range.
+    public func lineWords(_ index: Int) -> [(index: Int, text: String)] {
         guard lines.indices.contains(index) else {
-            return ""
+            return []
         }
         let line = lines[index]
-        return words[line.start..<line.end].map(\.text).joined(separator: " ")
+        return (line.start..<line.end).map { i in
+            (i, words[i].text + (i + 1 < line.end && words[i].spaceAfter ? " " : ""))
+        }
     }
 
-    private static func endsSentence(_ token: Substring) -> Bool {
-        let trimmed = token.reversed().drop(while: { "\"'”’)]".contains($0) })
+    public func lineText(_ index: Int) -> String {
+        lineWords(index).map(\.text).joined()
+    }
+
+    private static func endsSentence(_ token: String) -> Bool {
+        let trimmed = token.reversed().drop(while: { "\"'”’)]」』）》〉】".contains($0) })
         guard let last = trimmed.first else {
             return false
         }
-        return ".!?…".contains(last)
+        return ".!?…。！？；".contains(last)
     }
 }
 
