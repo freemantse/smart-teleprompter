@@ -39,6 +39,12 @@ public struct Script: Equatable, Sendable {
     Tap Start to roll. Tap Pause to freeze the prompt and the video together. Tap Resume to continue both.
 
     Tap Stop to save the take. Tap Script to write your own words.
+
+    While you read, the prompt follows your voice. If you skip a line or stop to think, it waits for you instead of running ahead. When you pick the thread up again, it finds your place and carries on.
+
+    Try reading this out loud at your normal pace. Speak clearly, look toward the lens, and let the words move with you. If you stumble, simply say the line again and the prompt will catch up.
+
+    A good take is not a perfect take. It is one that sounds like you, so relax your shoulders, take a breath, and enjoy the moment. When you are ready, tap Stop and review what you recorded.
     """
 
     public let text: String
