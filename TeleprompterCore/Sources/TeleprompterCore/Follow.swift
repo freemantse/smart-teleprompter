@@ -239,8 +239,11 @@ public struct ScriptFollower: Sendable {
 
     /// Seconds without new words before the prompt holds.
     public var holdAfterSec = 1.5
-    /// How far ahead, in words, a forward match may land.
+    /// How far ahead, in words, a nearby forward match may land on weak evidence.
+    /// Past it, only a jump ahead of at most `jumpAheadLines` lines counts.
     public var lookahead = 20
+    /// How many lines past the current one a jump ahead may land.
+    public var jumpAheadLines = 2
 
     /// Heard words compared at once. More for CJK, where a token is one character.
     public let tailCount: Int
@@ -248,6 +251,9 @@ public struct ScriptFollower: Sendable {
     public let slack: Int
     /// Matched words needed before the prompt jumps back to an earlier line.
     public let jumpBackNeed: Int
+    /// Matched words needed before the prompt jumps past `lookahead`. One more than a jump
+    /// back, because a wrong jump ahead hides lines not read yet.
+    public let jumpAheadNeed: Int
 
     private let keys: [String]
     private var heard: [String] = []
@@ -259,9 +265,9 @@ public struct ScriptFollower: Sendable {
         keys = script.words.map { Words.key($0.text) }
         self.cursor = script.clamp(cursor)
         if script.isMostlyCJK {
-            (tailCount, slack, jumpBackNeed) = (10, 5, 5)
+            (tailCount, slack, jumpBackNeed, jumpAheadNeed) = (10, 5, 5, 6)
         } else {
-            (tailCount, slack, jumpBackNeed) = (6, 3, 3)
+            (tailCount, slack, jumpBackNeed, jumpAheadNeed) = (6, 3, 3, 4)
         }
     }
 
@@ -349,17 +355,25 @@ public struct ScriptFollower: Sendable {
     /// Finds the script word that the last heard word most likely is, or nil to stay put.
     ///
     /// The nearest qualifying match at or around the cursor wins; the bar rises with
-    /// distance. Only when nothing nearby qualifies does the best earlier match jump back.
+    /// distance. When nothing nearby qualifies, the best earlier match jumps back, and only
+    /// when there is none either does a strong match up to `jumpAheadLines` lines ahead win.
     private func locate(_ tail: [String]) -> Int? {
         guard let last = tail.last else {
             return nil
         }
         var near: (distance: Int, end: Int)?
         var back: (score: Int, end: Int)?
+        var ahead: Int?
+        let lastAheadLine = script.line(at: cursor) + jumpAheadLines
         for end in keys.indices where Words.similar(keys[end], last) {
             let gap = end - cursor
             if gap >= 0 {
                 guard gap < lookahead else {
+                    // Matches come in script order, so the first one that qualifies is the nearest.
+                    if ahead == nil, script.words[end].line <= lastAheadLine,
+                       align(tail, from: cursor, endingAt: end) >= jumpAheadNeed {
+                        ahead = end
+                    }
                     continue
                 }
                 let need = gap <= 1 ? 1 : (gap <= 4 ? 2 : 3)
@@ -384,7 +398,7 @@ public struct ScriptFollower: Sendable {
                 }
             }
         }
-        return near?.end ?? back?.end
+        return near?.end ?? back?.end ?? ahead
     }
 
     /// How many tail words line up, in order, with the script ending at `end`.

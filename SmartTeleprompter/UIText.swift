@@ -105,7 +105,7 @@ struct UIText {
     func phase(_ phase: SessionPhase) -> String {
         switch phase {
         case .idle:
-            pick("Idle", "待機", "待机")
+            pick("Ready", "待機", "待机")
         case .recording:
             pick("Recording", "錄影中", "录制中")
         case .paused:
@@ -195,6 +195,7 @@ struct UIText {
         )
     }
 
+    var takeDeleted: String { pick("Take deleted", "已刪除錄影", "已删除录像") }
     var tapToOpenFolder: String { pick("Tap to open the folder", "按一下打開資料夾", "点按打开文件夹") }
     var logNotWritten: String { pick("The take log could not be written", "無法寫入記錄檔", "无法写入记录文件") }
     var openFolder: String { pick("Open the folder.", "打開資料夾。", "打开文件夹。") }
@@ -206,7 +207,7 @@ struct UIText {
         case .startingCamera:
             pick("Starting the camera.", "正在啟動相機。", "正在启动相机。")
         case .ready:
-            pick("Ready", "準備就緒", "准备就绪")
+            pick("Camera ready.", "準備就緒", "准备就绪")
         case let .listening(language):
             pick("Listening for \(language.title).", "正在聆聽\(language.title)。", "正在聆听\(language.title)。")
         case let .phase(phase):

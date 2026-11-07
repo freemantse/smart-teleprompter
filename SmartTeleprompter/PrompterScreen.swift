@@ -90,9 +90,22 @@ struct PrompterScreen: View {
                             model.dismissSaved()
                         }
                     }
+                } else if let deleted = model.lastDeleted {
+                    DeletedToast(title: model.text.takeDeleted)
+                        .padding(.top, 52)
+                        .padding(.horizontal, 16)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .onTapGesture { model.dismissDeleted() }
+                        .task(id: deleted) {
+                            try? await Task.sleep(for: .seconds(2))
+                            if model.lastDeleted == deleted {
+                                model.dismissDeleted()
+                            }
+                        }
                 }
             }
             .animation(.spring(duration: 0.35), value: model.lastSaved)
+            .animation(.spring(duration: 0.35), value: model.lastDeleted)
             .animation(.spring(duration: 0.35), value: model.busy)
         }
         .preferredColorScheme(.dark)
@@ -445,6 +458,27 @@ struct BusyToast: View {
     }
 }
 
+/// Shown for a moment after the bin deleted a take.
+struct DeletedToast: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "trash.fill")
+                .font(.title3)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// Shown for a few seconds after a take is saved: which take and where. Tap to open the folder.
 struct SavedToast: View {
     let saved: SavedTake
@@ -590,7 +624,7 @@ struct PhaseBadge: View {
     static func color(_ phase: SessionPhase) -> Color {
         switch phase {
         case .idle:
-            .gray
+            .green
         case .recording:
             .red
         case .paused:
