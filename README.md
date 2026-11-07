@@ -7,7 +7,7 @@ One app for iPhone and iPad. The script scrolls over the live front-camera previ
 1. Install Xcode 16 or later with the iOS 18 SDK. The project uses folder-synced groups, so older Xcode cannot open it.
 2. Open `SmartTeleprompter.xcodeproj` and wait until Xcode resolves the local package `TeleprompterCore`.
 3. Choose the `SmartTeleprompter` scheme.
-4. Select your signing team on the `SmartTeleprompter` target. The bundle id is `app.smartteleprompter`. The home screen name is **Smart Teleprompter**.
+4. Select your signing team on the `SmartTeleprompter` target. The bundle id is `app.smartteleprompter`. The home screen name is **Teleprompter**.
 
 iPhone stays portrait. iPad runs full screen in any orientation.
 
@@ -40,10 +40,10 @@ The speech recognizer hears the same capture-session audio, so voice follow also
 ## Polish
 
 - Text size buttons in the status panel, in 2-point steps from 20 to 64. The size is kept between launches.
-- The folder button opens today's date folder in Files, or the Smart Teleprompter folder of all dates when nothing was recorded today.
+- The folder button opens today's date folder in Files, or the Teleprompter folder of all dates when nothing was recorded today.
 - The screen does not dim while a take is open.
 - The status bar hides during a take.
-- Takes show in the Files app under On My iPhone (or iPad) > Smart Teleprompter > `<dd_MM_yyyy>`.
+- Takes show in the Files app under On My iPhone (or iPad) > Teleprompter > `<dd_MM_yyyy>`.
 
 ## Voice follow
 
@@ -74,7 +74,7 @@ The globe menu in the status panel picks what the prompt listens for: English, å
 On Stop, the app writes `<dd_MM_yyyy>/take(N).mov` and `<dd_MM_yyyy>/take(N).json` in its Documents folder:
 
 ```
-Smart Teleprompter/        (Documents, as Files shows it)
+Teleprompter/        (Documents, as Files shows it)
   07_11_2026/
     take(1).mov  take(1).json
     take(2).mov  take(2).json
@@ -161,7 +161,7 @@ If the movie ends without Stop, for example on a full disk or when the app goes 
 
 What ships in the repo:
 
-- One universal target, bundle id `app.smartteleprompter`, display name **Smart Teleprompter**, version 1.0.
+- One universal target, bundle id `app.smartteleprompter`, display name **Teleprompter**, version 1.0.
 - A complete `AppIcon` set: every iPhone and iPad size plus the 1024 marketing icon, all without alpha.
 - `PrivacyInfo.xcprivacy`: no tracking, no collected data, and the required-reason APIs the app calls (`UserDefaults` CA92.1 for the saved script and text size, system uptime 35F9.1 for hold timing).
 - `ITSAppUsesNonExemptEncryption` = NO, category Photo & Video, usage strings for the camera, the microphone, and speech recognition.
@@ -191,7 +191,7 @@ The Core tests cover the phase rules, the script model and fixed pace, the voice
 Linux cannot compile SwiftUI, AVFoundation, or Speech. The app sources were only syntax-checked there (`swiftc -parse`). On a Mac and a real device, check:
 
 - The `SmartTeleprompter` scheme builds in Xcode 16+ (the project uses folder-synced groups and Swift 5 language mode for the app target) and archives with `scripts/archive.sh`.
-- The home screen shows Smart Teleprompter with the icon, on iPhone and iPad.
+- The home screen shows Teleprompter with the icon, on iPhone and iPad.
 - The capture session accepts the movie output and the audio data output together. If it does not, the status line says "Fixed pace" with the reason, and the app still records.
 - Voice follow on a real voice: follow, hold after silence, jump back after an earlier line, and recognizer latency.
 - Pause freezes the prompt and the movie; `take(N).mov` has no paused stretch; each `tMediaSec` matches the movie when scrubbed.

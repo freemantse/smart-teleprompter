@@ -257,7 +257,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SmartTeleprompter/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Smart Teleprompter";
+				INFOPLIST_KEY_CFBundleDisplayName = Teleprompter;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -287,7 +287,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SmartTeleprompter/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Smart Teleprompter";
+				INFOPLIST_KEY_CFBundleDisplayName = Teleprompter;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
