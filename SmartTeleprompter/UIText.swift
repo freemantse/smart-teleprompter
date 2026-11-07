@@ -280,9 +280,6 @@ struct UIText {
             "已儲存 \(saved.take) 至 \(saved.folderName)。",
             "已保存 \(saved.take) 至 \(saved.folderName)。"
         ))
-        if let mic = saved.mic {
-            parts.append(pick("Mic: \(mic).", "麥克風：\(mic)。", "麦克风：\(mic)。"))
-        }
         if !saved.sidecarSaved {
             parts.append(pick("The take log could not be written.", "無法寫入記錄檔。", "无法写入记录文件。"))
         }

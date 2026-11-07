@@ -8,8 +8,6 @@ struct SavedTake: Equatable, Sendable {
     /// For example `07_11_2026`.
     let folderName: String
     let folderURL: URL
-    /// The microphone it started recording from, if known.
-    let mic: String?
     /// False when the movie saved but its JSON log did not.
     let sidecarSaved: Bool
 }
@@ -324,7 +322,7 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
         let folder = movieURL.deletingLastPathComponent()
         let id = movieURL.deletingPathExtension().lastPathComponent
         guard var take = takes.removeValue(forKey: Self.key(movieURL)) else {
-            return SavedTake(take: id, folderName: folder.lastPathComponent, folderURL: folder, mic: nil, sidecarSaved: false)
+            return SavedTake(take: id, folderName: folder.lastPathComponent, folderURL: folder, sidecarSaved: false)
         }
         take.log.record(.stop, mediaSec: finalSec, position: position, line: take.script.line(at: position))
         let sidecar = TakeSidecar(
@@ -344,7 +342,6 @@ final class Capture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureAu
             take: take.id,
             folderName: take.folder.lastPathComponent,
             folderURL: take.folder,
-            mic: take.log.audioInputs.first?.input.label,
             sidecarSaved: written
         )
     }
