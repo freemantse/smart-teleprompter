@@ -163,7 +163,7 @@ final class PrompterModel: ObservableObject {
         self.language = language
         // With no script of your own, the starter script in the app's language.
         let saved = UserDefaults.standard.string(forKey: Self.scriptKey).flatMap { UIText.isStarterScript($0) ? nil : $0 }
-        let script = Script(saved ?? UIText(language.ui).starterScript)
+        let script = Script(saved ?? UIText.starterScript(language))
         self.script = script
         follower = ScriptFollower(script: script)
         let listener = Listener(locale: language.locale)
@@ -288,7 +288,7 @@ final class PrompterModel: ObservableObject {
         status = mode == .voice ? .listening(next) : .ready
         // The starter script follows the language; your own script never changes.
         if UIText.isStarterScript(script.text) {
-            useScript(Script(text.starterScript))
+            useScript(Script(UIText.starterScript(next)))
         }
     }
 

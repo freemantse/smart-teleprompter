@@ -37,7 +37,25 @@ struct UIText {
     // MARK: - Starter script
 
     /// The script shown until you write your own. Never saved, so it follows the language.
-    var starterScript: String {
+    /// Cantonese gets a spoken (口語) version with English where people say it in English,
+    /// because that is what the zh-HK recognizer writes down.
+    static func starterScript(_ language: SpeechLanguage) -> String {
+        switch language {
+        case .cantonese:
+            """
+            歡迎使用 Smart Teleprompter。呢一行字就喺 camera 下面，你望住佢讀，眼神就會貼住個鏡頭。
+
+            撳 record 掣開始。撳暫停，提詞同段片會一齊停低。撳繼續，兩樣就會一齊再行。
+
+            撳停止就會 save 低呢個 take。撳「講稿」就可以寫你自己想講嘅嘢。
+            """
+        case .english, .mandarinTraditional, .mandarinSimplified:
+            UIText(language.ui).writtenStarterScript
+        }
+    }
+
+    /// The starter script in standard written text, for every language but Cantonese.
+    private var writtenStarterScript: String {
         pick(
             Script.placeholder,
             """
@@ -59,7 +77,7 @@ struct UIText {
 
     /// True for any language's starter script, so a language change can swap it.
     static func isStarterScript(_ text: String) -> Bool {
-        [UILanguage.english, .traditional, .simplified].contains { UIText($0).starterScript == text }
+        SpeechLanguage.allCases.contains { starterScript($0) == text }
     }
 
     // MARK: - Phases and controls
