@@ -134,6 +134,8 @@ final class PrompterModel: ObservableObject {
     @Published private(set) var lastSaved: SavedTake?
     /// Set from Stop until the take is saved or deleted, for the "Saving…" toast.
     @Published private(set) var busy: Busy?
+    /// Set when the bin finished deleting a take, for the "Take deleted" toast.
+    @Published private(set) var lastDeleted: UUID?
     @Published private(set) var language: SpeechLanguage
 
     let listener: Listener
@@ -175,6 +177,9 @@ final class PrompterModel: ObservableObject {
             status: { [weak self] notice in
                 Task { @MainActor in
                     self?.status = .capture(notice)
+                    if notice == .deleted {
+                        self?.lastDeleted = UUID()
+                    }
                 }
             },
             ended: { [weak self] in
@@ -357,6 +362,7 @@ final class PrompterModel: ObservableObject {
             // Chinese is about 260 characters a minute; English about 140 words.
             pace = PaceScroller(wordsPerMinute: script.isMostlyCJK ? 260 : 140)
             startCursor = cursor
+            lastDeleted = nil
             follower = ScriptFollower(script: script, cursor: cursor)
             refreshRoute(reason: "start")
         }
@@ -439,6 +445,10 @@ final class PrompterModel: ObservableObject {
 
     func dismissSaved() {
         lastSaved = nil
+    }
+
+    func dismissDeleted() {
+        lastDeleted = nil
     }
 
     /// Opens the Files app at today's date folder, or at the app's folder of all dates
