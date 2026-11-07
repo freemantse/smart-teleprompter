@@ -95,8 +95,10 @@ struct UIText {
 
     /// True for any language's starter script, so a language change can swap it.
     static func isStarterScript(_ text: String) -> Bool {
-        SpeechLanguage.allCases.contains { starterScript($0) == text }
+        starterScripts.contains(text)
     }
+
+    private static let starterScripts = Set(SpeechLanguage.allCases.map(starterScript))
 
     // MARK: - Phases and controls
 
