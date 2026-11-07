@@ -44,6 +44,16 @@ final class SummaryTests: XCTestCase {
         XCTAssertEqual(log.words[0].end, 0.3)
     }
 
+    func testHearKeepsAZeroLengthWordAtTheStart() {
+        var log = TakeLog()
+        started(&log)
+        log.hear([
+            SpokenWord(text: "um", start: -0.2, end: 0, conf: 0.9, utterance: 1),
+            SpokenWord(text: "Hi", start: 0, end: 0, conf: 0.9, utterance: 1),
+        ])
+        XCTAssertEqual(log.words.map(\.text), ["Hi"])
+    }
+
     func testTapOnALineFarAheadMovesTheAlignment() {
         // 40 distinct two-letter words, so no two are "similar".
         let vocabulary = Array("bcdfghjkl").flatMap { c in Array("aeiou").map { "\(c)\($0)" } }.prefix(40)

@@ -87,7 +87,7 @@ public struct TakeLog: Equatable, Sendable {
         guard !events.isEmpty else {
             return
         }
-        for var word in heard where word.end > 0 {
+        for var word in heard where word.end > 0 || word.start == 0 {
             if word.start < 0 {
                 word = SpokenWord(
                     text: word.text,

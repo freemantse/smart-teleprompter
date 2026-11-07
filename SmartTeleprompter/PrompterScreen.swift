@@ -272,7 +272,7 @@ struct DurationPill: View {
                     paused ? Color(white: 0.45).opacity(0.85) : Self.red,
                     in: RoundedRectangle(cornerRadius: 6)
                 )
-                // Floats under the timer so nothing below moves when you pause.
+                // Sits under the timer, in the room the caller adds while paused.
                 .overlay(alignment: .top) {
                     if paused {
                         Text(text.pausedBadge)
