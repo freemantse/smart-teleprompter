@@ -55,9 +55,13 @@ final class SummaryTests: XCTestCase {
     }
 
     func testTapOnALineFarAheadMovesTheAlignment() {
-        // 40 distinct two-letter words, so no two are "similar".
+        // 40 distinct two-letter words, so no two are "similar", in lines of five so word 30
+        // is more lines ahead than a spoken jump ahead may go.
         let vocabulary = Array("bcdfghjkl").flatMap { c in Array("aeiou").map { "\(c)\($0)" } }.prefix(40)
-        let long = Script(vocabulary.joined(separator: " ") + ".")
+        let sentences = stride(from: 0, to: vocabulary.count, by: 5).map {
+            vocabulary[$0..<min($0 + 5, vocabulary.count)].joined(separator: " ") + "."
+        }
+        let long = Script(sentences.joined(separator: " "))
         let read = vocabulary[30...35].joined(separator: " ")
         let words = say("\(vocabulary[0]) \(vocabulary[1])", from: 0.5, utterance: 1) + say(read, from: 6, utterance: 2)
         let events = [

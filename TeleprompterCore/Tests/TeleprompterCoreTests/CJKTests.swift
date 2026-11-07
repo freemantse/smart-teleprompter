@@ -84,6 +84,16 @@ final class CJKTests: XCTestCase {
         XCTAssertEqual(move, .jumpBack(from: 11, to: 5))
     }
 
+    func testFollowerJumpsTwoChineseLinesAhead() {
+        let script = Script("大家好。今日我哋講下點樣用手機拍一條好睇嘅短片。首先要搵一個光線充足嘅地方。跟住試下唔同嘅角度。")
+        var follower = ScriptFollower(script: script)
+        _ = follower.hear("大家", at: 0)
+        XCTAssertEqual(follower.cursor, 2)
+        follower.newUtterance()
+        // Skips the rest of line 0 and all of line 1, more than 20 characters ahead.
+        XCTAssertEqual(follower.hear("首先要搵一個光線", at: 1), .advance(from: 2, to: 30))
+    }
+
     func testFollowerStillUsesEnglishSettingsForEnglish() {
         let english = ScriptFollower(script: Script("Good morning everyone."))
         XCTAssertEqual(english.tailCount, 6)

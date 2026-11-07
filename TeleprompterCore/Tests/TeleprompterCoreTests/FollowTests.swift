@@ -145,6 +145,54 @@ final class FollowTests: XCTestCase {
         XCTAssertEqual(follower.cursor, 15)
     }
 
+    /// Five sentences, so lines two and three ahead sit past the 20-word lookahead.
+    private let longScript = Script("""
+    Good morning and welcome to the show about making better videos at home.
+    Today we talk about cameras lenses tripods plus the light around you.
+    First we look at how window light changes the colour of skin.
+    Then we test a cheap microphone against an expensive one outside.
+    Finally we share five tips for staying calm on camera.
+    """)
+
+    func testReadingTwoLinesAheadJumpsForward() {
+        var follower = ScriptFollower(script: longScript)
+        _ = say(&follower, "good morning and")
+        XCTAssertEqual(follower.cursor, 3)
+        // Skips the rest of line 0 and all of line 1; "first" is 22 words ahead.
+        let moves = say(&follower, "first we look at", from: "good morning and")
+        XCTAssertEqual(moves, [.advance(from: 3, to: 29)])
+        XCTAssertEqual(say(&follower, "how", from: "good morning and first we look at"), [.advance(from: 29, to: 30)])
+    }
+
+    func testFewWordsFarAheadDoNotJump() {
+        var follower = ScriptFollower(script: longScript)
+        _ = say(&follower, "good morning and")
+        // Three matching words are enough to go back, but not to jump this far ahead.
+        XCTAssertEqual(say(&follower, "first we look", from: "good morning and"), [])
+        XCTAssertEqual(follower.cursor, 3)
+    }
+
+    func testThreeLinesAheadDoesNotJump() {
+        var follower = ScriptFollower(script: longScript)
+        _ = say(&follower, "good morning and")
+        XCTAssertEqual(say(&follower, "then we test a cheap microphone", from: "good morning and"), [])
+        XCTAssertEqual(follower.cursor, 3)
+    }
+
+    func testPhraseBehindAndAheadPrefersBehind() {
+        let script = Script("""
+        Thank you all for coming.
+        We begin with a short story about my very first job in the city.
+        It was in a small shop by the sea near my old home town where the summers were long and the winters cold.
+        Thank you all for coming.
+        """)
+        var follower = ScriptFollower(script: script)
+        _ = follower.jump(to: script.lines[2].start)
+        XCTAssertEqual(follower.cursor, 19)
+        // The phrase is both line 0 and line 3. Both qualify at once; the earlier line wins.
+        XCTAssertEqual(follower.hear("thank you all for", at: 1), .jumpBack(from: 19, to: 4))
+    }
+
     func testRepeatedPhraseFollowsTheCopyAhead() {
         let repeated = Script("Say it again. Say it again. Then stop.")
         var follower = ScriptFollower(script: repeated)
