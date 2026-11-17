@@ -22,10 +22,6 @@ struct PrompterScreen: View {
                 CameraPreview(layer: model.preview)
                     .ignoresSafeArea()
                 VStack(spacing: 10) {
-                    // Grows only while paused, to fit the PAUSED badge under the timer, so the
-                    // script stays close to the lens while recording.
-                    DurationPill(seconds: model.elapsedSeconds, phase: model.phase, text: model.text)
-                        .frame(height: model.phase == .paused ? 68 : 34, alignment: .top)
                     if scriptCollapsed {
                         chipRow {
                             CollapsedChip(title: model.text.script, label: model.text.showScript, systemImage: "text.alignleft") {
@@ -49,6 +45,14 @@ struct PrompterScreen: View {
                         }
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
+                    // Under the script, so the script sits at the top, right by the lens.
+                    // Only there while rolling; grows while paused to fit the PAUSED badge
+                    // under the timer.
+                    if model.phase != .idle {
+                        DurationPill(seconds: model.elapsedSeconds, phase: model.phase, text: model.text)
+                            .frame(height: model.phase == .paused ? 68 : 34, alignment: .top)
+                            .transition(.opacity)
+                    }
                     if statusCollapsed {
                         chipRow {
                             CollapsedChip(title: model.text.status, label: model.text.showStatus, systemImage: nil, dot: PhaseBadge.color(model.phase)) {
@@ -69,6 +73,7 @@ struct PrompterScreen: View {
                 .animation(.easeInOut(duration: 0.25), value: scriptCollapsed)
                 .animation(.easeInOut(duration: 0.25), value: statusCollapsed)
                 .animation(.easeInOut(duration: 0.25), value: model.phase == .paused)
+                .animation(.easeInOut(duration: 0.25), value: model.phase == .idle)
             }
             .overlay(alignment: .top) {
                 if let busy = model.busy {
@@ -512,7 +517,7 @@ struct SavedToast: View {
     }
 }
 
-/// The script over the camera. Read words dim, the next word amber, and the current line a little above the middle.
+/// The script over the camera. Read words dim, the next word amber, and the current line near the top.
 struct PromptOverlay: View {
     let script: Script
     let cursor: Int
@@ -522,9 +527,9 @@ struct PromptOverlay: View {
     /// The visible height, so the last line can still scroll up to the reading spot.
     var height: CGFloat = 300
 
-    /// Where the current line sits: a little above the middle, close to the lens, with
-    /// earlier lines still readable above it.
-    private let readingSpot = UnitPoint(x: 0, y: 0.38)
+    /// Where the current line sits, as a fraction of the box height from the top (0 = top
+    /// edge): near the top, close to the lens, with an earlier line still readable above it.
+    private let readingSpot = UnitPoint(x: 0, y: 0.25)
 
     static let accent = Color(red: 1, green: 0.71, blue: 0.28)
 
@@ -545,7 +550,7 @@ struct PromptOverlay: View {
                             .contentShape(Rectangle())
                             .onTapGesture { onTapLine(index) }
                     }
-                    Color.clear.frame(height: max(fontSize * 3, height * 0.65))
+                    Color.clear.frame(height: max(fontSize * 3, height * 0.85))
                 }
                 .padding(.leading, 20)
                 .padding(.trailing, 40)
