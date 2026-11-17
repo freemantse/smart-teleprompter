@@ -244,6 +244,8 @@ public struct ScriptFollower: Sendable {
     public var lookahead = 20
     /// How many lines past the current one a jump ahead may land.
     public var jumpAheadLines = 2
+    /// How many lines before the current one a jump back may land. Further back needs a tap.
+    public var jumpBackLines = 2
 
     /// Heard words compared at once. More for CJK, where a token is one character.
     public let tailCount: Int
@@ -355,7 +357,8 @@ public struct ScriptFollower: Sendable {
     /// Finds the script word that the last heard word most likely is, or nil to stay put.
     ///
     /// The nearest qualifying match at or around the cursor wins; the bar rises with
-    /// distance. When nothing nearby qualifies, the best earlier match jumps back, and only
+    /// distance. When nothing nearby qualifies, the best earlier match up to `jumpBackLines`
+    /// lines back jumps back, and only
     /// when there is none either does a strong match up to `jumpAheadLines` lines ahead win.
     private func locate(_ tail: [String]) -> Int? {
         guard let last = tail.last else {
@@ -365,6 +368,7 @@ public struct ScriptFollower: Sendable {
         var back: (score: Int, end: Int)?
         var ahead: Int?
         let lastAheadLine = script.line(at: cursor) + jumpAheadLines
+        let firstBackLine = script.line(at: cursor) - jumpBackLines
         for end in keys.indices where Words.similar(keys[end], last) {
             let gap = end - cursor
             if gap >= 0 {
@@ -388,7 +392,7 @@ public struct ScriptFollower: Sendable {
                 if near == nil || -gap < near!.distance {
                     near = (-gap, end)
                 }
-            } else {
+            } else if script.words[end].line >= firstBackLine {
                 let score = align(tail, from: 0, endingAt: end)
                 guard score >= jumpBackNeed else {
                     continue
