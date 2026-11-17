@@ -54,7 +54,7 @@ The matching lives in `ScriptFollower` in `TeleprompterCore`:
 - It compares the last six heard words with the script (ten characters for Chinese). Case, accents, punctuation, and small numbers ("7" and "seven") do not matter. A partial word of four or more letters matches, and so does one slip in a word of six or more letters.
 - It moves forward to the nearest match. One word is enough to move one or two words ahead. Further ahead needs two words, then three, up to 20 words ahead.
 - After 1.5 seconds with no new words, it holds.
-- Three matching words from an earlier line jump the prompt back there (five characters for Chinese).
+- Three matching words from an earlier line jump the prompt back there (five characters for Chinese), up to two lines before the current one. To go back further, tap the line.
 - A tap on a line wins over words already heard.
 
 The prompt moves at a fixed 140 words a minute (260 characters for Chinese) instead when speech recognition is off, when the chosen language is not available on-device, or when the session cannot share its microphone with the recognizer. The status line says which.

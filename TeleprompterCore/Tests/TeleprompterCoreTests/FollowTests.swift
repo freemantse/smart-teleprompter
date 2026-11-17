@@ -179,6 +179,21 @@ final class FollowTests: XCTestCase {
         XCTAssertEqual(follower.cursor, 3)
     }
 
+    func testRereadingTwoLinesBackJumpsBack() {
+        var follower = ScriptFollower(script: longScript)
+        _ = follower.jump(to: longScript.lines[3].start)
+        XCTAssertEqual(follower.cursor, 37)
+        XCTAssertEqual(say(&follower, "about cameras lenses"), [.jumpBack(from: 37, to: 19)])
+    }
+
+    func testRereadingThreeLinesBackDoesNotJump() {
+        var follower = ScriptFollower(script: longScript)
+        _ = follower.jump(to: longScript.lines[4].start)
+        XCTAssertEqual(follower.cursor, 48)
+        XCTAssertEqual(say(&follower, "about cameras lenses"), [])
+        XCTAssertEqual(follower.cursor, 48)
+    }
+
     func testPhraseBehindAndAheadPrefersBehind() {
         let script = Script("""
         Thank you all for coming.
