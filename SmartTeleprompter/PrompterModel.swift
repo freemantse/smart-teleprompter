@@ -111,7 +111,7 @@ enum Status: Equatable {
 
 /// What the app is finishing after a take stopped. Start waits until it is done.
 enum Busy: Equatable {
-    /// Waiting for the last words, then writing the JSON.
+    /// Waiting for the movie file to finish writing.
     case saving
     /// The bin: removing the movie.
     case deleting
@@ -280,10 +280,9 @@ final class PrompterModel: ObservableObject {
         }
     }
 
-    /// Changes the language the prompt listens for. Only between takes, and not while the
-    /// last take saves: its final words may still be coming from the current recognizer.
+    /// Changes the language the prompt listens for. Only between takes.
     func setLanguage(_ next: SpeechLanguage) {
-        guard phase == .idle, busy == nil, next != language else {
+        guard phase == .idle, next != language else {
             return
         }
         language = next
@@ -297,7 +296,7 @@ final class PrompterModel: ObservableObject {
         }
     }
 
-    /// Reads the active microphone, shows it, logs it, and stamps it on the take.
+    /// Reads the active microphone, shows it, and logs it.
     private func refreshRoute(reason: String) {
         let current = AudioRouting.current
         let name = current.map { "\($0.label) [\($0.port)]" } ?? "none"
@@ -335,7 +334,7 @@ final class PrompterModel: ObservableObject {
         return command != .start || (script.canStart && cameraReady && busy == nil)
     }
 
-    /// The bin: stops the take and deletes its movie and sidecar, back to how it was before Start.
+    /// The bin: stops the take and deletes its movie, back to how it was before Start.
     func discardTake() {
         guard phase != .idle else {
             return
@@ -372,7 +371,7 @@ final class PrompterModel: ObservableObject {
         holding = false
         status = .phase(next)
         UIApplication.shared.isIdleTimerDisabled = next != .idle
-        capture.follow(next, angle: rotation.captureAngle, script: script, position: cursor, discard: discard)
+        capture.follow(next, angle: rotation.captureAngle, discard: discard)
         listen(next)
         if next == .idle {
             cursor = 0
@@ -387,15 +386,9 @@ final class PrompterModel: ObservableObject {
             return
         }
         let target = script.lines[index].start
-        if phase == .recording, target != cursor {
-            if usesVoice {
-                _ = follower.jump(to: target)
-                holding = follower.holding
-            }
-            let move: FollowMove = target < cursor
-                ? .jumpBack(from: cursor, to: target)
-                : .advance(from: cursor, to: target)
-            capture.note(move, source: .tap, spoken: nil)
+        if phase == .recording, target != cursor, usesVoice {
+            _ = follower.jump(to: target)
+            holding = follower.holding
         }
         cursor = target
         pace.reset()
@@ -501,15 +494,15 @@ final class PrompterModel: ObservableObject {
             self.utterance = utterance
             follower.newUtterance()
         }
-        if let move = follower.hear(text, at: ProcessInfo.processInfo.systemUptime) {
-            apply(move)
-        }
+        // Every transcript, not only one that moves the prompt: any fresh speech ends a hold,
+        // even an ad-lib that matches no script word.
+        _ = follower.hear(text, at: ProcessInfo.processInfo.systemUptime)
+        syncFollower()
     }
 
-    private func apply(_ move: FollowMove) {
+    private func syncFollower() {
         cursor = follower.cursor
         holding = follower.holding
-        capture.note(move, source: .speech, spoken: follower.spoken)
     }
 
     private func startTicker() {
@@ -531,8 +524,8 @@ final class PrompterModel: ObservableObject {
         }
         updateElapsed(at: now)
         if usesVoice {
-            if let move = follower.tick(at: now) {
-                apply(move)
+            if follower.tick(at: now) != nil {
+                syncFollower()
             }
             return
         }
@@ -541,7 +534,6 @@ final class PrompterModel: ObservableObject {
         }
         let next = pace.advance(cursor, by: now - lastTick, in: script)
         if next != cursor {
-            capture.note(.advance(from: cursor, to: next), source: .pace, spoken: nil)
             cursor = next
         }
     }

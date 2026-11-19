@@ -49,7 +49,6 @@ final class FollowTests: XCTestCase {
             .advance(from: 3, to: 4),
         ])
         XCTAssertEqual(follower.cursor, 4)
-        XCTAssertEqual(follower.spoken, "Good morning and welcome")
     }
 
     func testMinorWordingDifferencesStillMatch() {

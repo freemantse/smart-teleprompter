@@ -124,9 +124,9 @@ struct UIText {
     var keepRecording: String { pick("Keep Recording", "繼續錄影", "继续录制") }
     var deleteWarning: String {
         pick(
-            "The video and its JSON are deleted. This cannot be undone.",
-            "影片和 JSON 會被刪除，無法復原。",
-            "视频和 JSON 会被删除，无法恢复。"
+            "The video is deleted. This cannot be undone.",
+            "影片會被刪除，無法復原。",
+            "视频会被删除，无法恢复。"
         )
     }
 
@@ -197,7 +197,6 @@ struct UIText {
 
     var takeDeleted: String { pick("Take deleted", "已刪除錄影", "已删除录像") }
     var tapToOpenFolder: String { pick("Tap to open the folder", "按一下打開資料夾", "点按打开文件夹") }
-    var logNotWritten: String { pick("The take log could not be written", "無法寫入記錄檔", "无法写入记录文件") }
     var openFolder: String { pick("Open the folder.", "打開資料夾。", "打开文件夹。") }
 
     // MARK: - Status line
@@ -255,8 +254,6 @@ struct UIText {
             pick("This device could not create the \(name) folder.", "無法建立資料夾 \(name)。", "无法创建文件夹 \(name)。")
         case .recordingFailed:
             pick("The recording failed.", "錄影失敗。", "录制失败。")
-        case let .saving(take):
-            pick("Saving \(take)…", "正在儲存 \(take)…", "正在保存 \(take)…")
         case let .saved(saved, unexpected):
             savedLine(saved, unexpected: unexpected)
         case .deleted:
@@ -280,9 +277,6 @@ struct UIText {
             "已儲存 \(saved.take) 至 \(saved.folderName)。",
             "已保存 \(saved.take) 至 \(saved.folderName)。"
         ))
-        if !saved.sidecarSaved {
-            parts.append(pick("The take log could not be written.", "無法寫入記錄檔。", "无法写入记录文件。"))
-        }
         return parts.joined(separator: lang == .english ? " " : "")
     }
 

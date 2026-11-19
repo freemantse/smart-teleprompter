@@ -45,12 +45,6 @@ final class CJKTests: XCTestCase {
         XCTAssertFalse(Script("Good morning. Welcome to the show.").isMostlyCJK)
     }
 
-    func testJoinPutsSpacesOnlyBetweenLatinWords() {
-        XCTAssertEqual(Words.join(["sorry", "let", "me"]), "sorry let me")
-        XCTAssertEqual(Words.join(["大家", "好"]), "大家好")
-        XCTAssertEqual(Words.join(["講下", "iPhone", "嘅"]), "講下iPhone嘅")
-    }
-
     func testFollowerFollowsATraditionalScriptFromSimplifiedSpeech() {
         let script = Script("大家好。歡迎收看我的頻道。")
         var follower = ScriptFollower(script: script)
