@@ -85,13 +85,3 @@ public struct AudioInput: Codable, Equatable, Sendable {
     }
 }
 
-/// The input that was recording from `tMediaSec` on.
-public struct AudioInputStamp: Codable, Equatable, Sendable {
-    public let tMediaSec: Double
-    public let input: AudioInput
-
-    public init(tMediaSec: Double, input: AudioInput) {
-        self.tMediaSec = tMediaSec
-        self.input = input
-    }
-}

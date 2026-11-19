@@ -1,15 +1,6 @@
 import AVFoundation
 import Speech
 
-/// One recognized word from a finished utterance. `offset` is seconds from the
-/// utterance's first audio sample.
-struct HeardSegment: Sendable {
-    let text: String
-    let offset: Double
-    let duration: Double
-    let confidence: Double
-}
-
 /// Why on-device speech recognition cannot run.
 enum SpeechProblem: Equatable, Sendable {
     /// iOS has no recognizer for the language.
@@ -29,30 +20,12 @@ final class Listener: @unchecked Sendable {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var generation = 0
-    /// Presentation time of each utterance's first audio sample, by generation.
-    private var firstPTS: [Int: Double] = [:]
-    /// Utterances that ended but whose final result has not arrived yet.
-    private var finishing: [Int: SFSpeechRecognitionTask] = [:]
-    /// Utterances whose final result or error already arrived.
-    private var ended: Set<Int> = []
-    /// Utterances given up on by `abandon`. Their final result, if it still comes, is ignored.
-    private var abandoned: Set<Int> = []
-    /// `drain` callbacks waiting for `finishing` to empty.
-    private var drainWaiters: [UUID: @Sendable () -> Void] = [:]
     private var onText: (@Sendable (String, Int) -> Void)?
-    private var onWords: (@Sendable (Int, Double, [HeardSegment]) -> Void)?
 
     /// With no recognizer for `locale`, voice follow is off and `problem` says why. There is no
     /// English fallback: listening in English after 廣東話 was picked would follow nothing.
     init(locale: Locale = Locale.current) {
         recognizer = SFSpeechRecognizer(locale: locale)
-    }
-
-    /// The recognition language, such as `en-US` or `zh-HK`.
-    var localeIdentifier: String {
-        lock.lock()
-        defer { lock.unlock() }
-        return recognizer?.locale.identifier ?? ""
     }
 
     /// Switches the recognition language. Call only between takes.
@@ -68,15 +41,6 @@ final class Listener: @unchecked Sendable {
     func bind(text: @escaping @Sendable (String, Int) -> Void) {
         lock.lock()
         onText = text
-        lock.unlock()
-    }
-
-    /// `words` gets each finished utterance: its number, the presentation time of its first
-    /// audio sample, and its words with timings. It fires even after the utterance was ended
-    /// by Pause or Stop, because the final result arrives a moment later.
-    func bind(words: @escaping @Sendable (Int, Double, [HeardSegment]) -> Void) {
-        lock.lock()
-        onWords = words
         lock.unlock()
     }
 
@@ -118,6 +82,24 @@ final class Listener: @unchecked Sendable {
         }
         lock.lock()
         defer { lock.unlock() }
+        startLocked()
+    }
+
+    /// Starts the next utterance after `current` ended on its own, unless listening
+    /// stopped or moved on since.
+    private func restart(after current: Int) {
+        guard problem == nil else {
+            return
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        guard current == generation, request != nil else {
+            return
+        }
+        startLocked()
+    }
+
+    private func startLocked() {
         guard let recognizer else {
             return
         }
@@ -141,56 +123,10 @@ final class Listener: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Runs `then` once every ended utterance has delivered its final words. After `timeout`,
-    /// the ones still out are abandoned, so their words cannot land in a later take.
-    func drain(timeout: TimeInterval, then: @escaping @Sendable () -> Void) {
-        let id = UUID()
-        lock.lock()
-        guard !finishing.isEmpty else {
-            lock.unlock()
-            then()
-            return
-        }
-        drainWaiters[id] = then
-        lock.unlock()
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) { [weak self] in
-            guard let self else {
-                return
-            }
-            self.lock.lock()
-            let waiter = self.drainWaiters.removeValue(forKey: id)
-            let cancelled = waiter != nil ? self.abandonLocked() : []
-            self.lock.unlock()
-            cancelled.forEach { $0.cancel() }
-            waiter?()
-        }
-    }
-
-    /// Gives up on every ended utterance still waiting for its final result.
-    func abandon() {
-        lock.lock()
-        let cancelled = abandonLocked()
-        lock.unlock()
-        cancelled.forEach { $0.cancel() }
-    }
-
-    /// Marks the finishing utterances abandoned and returns their tasks to cancel outside the lock.
-    private func abandonLocked() -> [SFSpeechRecognitionTask] {
-        abandoned.formUnion(finishing.keys)
-        let tasks = Array(finishing.values)
-        finishing.removeAll()
-        return tasks
-    }
-
     /// Called on the capture audio queue for every audio buffer.
     func append(_ buffer: CMSampleBuffer) {
         lock.lock()
-        if let request {
-            if firstPTS[generation] == nil {
-                firstPTS[generation] = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
-            }
-            request.appendAudioSampleBuffer(buffer)
-        }
+        request?.appendAudioSampleBuffer(buffer)
         lock.unlock()
     }
 
@@ -199,62 +135,30 @@ final class Listener: @unchecked Sendable {
         lock.lock()
         let live = current == generation && request != nil
         let onText = onText
-        let onWords = onWords
-        let start = firstPTS[current]
-        let dropped = abandoned.contains(current)
-        var waiters: [@Sendable () -> Void] = []
-        if ended {
-            finishing[current] = nil
-            firstPTS[current] = nil
-            abandoned.remove(current)
-            self.ended.insert(current)
-            if finishing.isEmpty {
-                waiters = Array(drainWaiters.values)
-                drainWaiters.removeAll()
-            }
-        }
         lock.unlock()
-        if !dropped, let result, result.isFinal, let start {
-            let segments = result.bestTranscription.segments.map {
-                HeardSegment(text: $0.substring, offset: $0.timestamp, duration: $0.duration, confidence: Double($0.confidence))
-            }
-            if !segments.isEmpty {
-                onWords?(current, start, segments)
-            }
-        }
-        // After the words, so the capture queue hears them before it saves.
-        waiters.forEach { $0() }
         guard live else {
             return
         }
         if let result {
             onText?(result.bestTranscription.formattedString, current)
         }
-        if ended {
-            // The recognizer ended this utterance, for example after silence. Keep listening.
+        if ended, error == nil {
+            // The recognizer ended this utterance, for example after silence or at its length
+            // limit. Start the next one now, so no audio goes to the finished request.
+            restart(after: current)
+        } else if ended {
+            // An error. Wait a moment before trying again, so a lasting error cannot spin.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-                guard let self else {
-                    return
-                }
-                self.lock.lock()
-                let stillLive = current == self.generation && self.request != nil
-                self.lock.unlock()
-                if stillLive {
-                    self.begin()
-                }
+                self?.restart(after: current)
             }
         }
     }
 
-    /// Ends the current utterance without throwing away its final result, which carries
-    /// the word timings. The task keeps running until that result arrives.
+    /// Ends the current utterance. Its later results are ignored, since the prompt only
+    /// moves while rolling.
     private func stopLocked() {
-        if let task, request != nil, !ended.contains(generation) {
-            finishing[generation] = task
-        }
-        ended = ended.filter { $0 >= generation - 1 }
         request?.endAudio()
-        task?.finish()
+        task?.cancel()
         request = nil
         task = nil
     }

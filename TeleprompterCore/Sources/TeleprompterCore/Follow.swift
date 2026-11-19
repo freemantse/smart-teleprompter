@@ -85,20 +85,6 @@ public enum Words {
         return tokens
     }
 
-    /// Joins pieces of text the way they are written: a space between Latin words,
-    /// none next to a CJK character. This is for recognizer output, which has no source
-    /// whitespace to go by; script text uses each word's `spaceAfter` (`Script.lineWords`).
-    public static func join(_ pieces: [String]) -> String {
-        var out = ""
-        for piece in pieces where !piece.isEmpty {
-            if let last = out.last, let first = piece.first, !isCJK(last), !isCJK(first) {
-                out.append(" ")
-            }
-            out += piece
-        }
-        return out
-    }
-
     /// True for Han characters, kana, and Hangul syllables.
     public static func isCJK(_ character: Character) -> Bool {
         guard let scalar = character.unicodeScalars.first else {
@@ -234,8 +220,6 @@ public struct ScriptFollower: Sendable {
     public let script: Script
     public private(set) var cursor: Int
     public private(set) var holding = false
-    /// The last few words heard, as recognized, for the sidecar.
-    public private(set) var spoken = ""
 
     /// Seconds without new words before the prompt holds.
     public var holdAfterSec = 1.5
@@ -275,17 +259,7 @@ public struct ScriptFollower: Sendable {
 
     /// Takes the latest transcript of the current utterance. Returns a move when the prompt changes.
     public mutating func hear(_ transcript: String, at now: Double) -> FollowMove? {
-        hear(keys: Words.keys(transcript), transcript: transcript, at: now)
-    }
-
-    /// Takes the utterance's word keys so far, already keyed. For replaying finished words,
-    /// where keying the whole utterance again for every word would cost n² work.
-    /// Leaves `spoken` as it was.
-    mutating func hear(keys: [String], at now: Double) -> FollowMove? {
-        hear(keys: keys, transcript: nil, at: now)
-    }
-
-    private mutating func hear(keys words: [String], transcript: String?, at now: Double) -> FollowMove? {
+        let words = Words.keys(transcript)
         guard words != heard else {
             return nil
         }
@@ -300,10 +274,6 @@ public struct ScriptFollower: Sendable {
         }
         lastSpeech = now
         holding = false
-        if let transcript {
-            spoken = Words.join(Words.tokens(transcript).suffix(tailCount + 2).map(\.text))
-        }
-
         guard let end = locate(Array(fresh.suffix(tailCount))) else {
             return nil
         }

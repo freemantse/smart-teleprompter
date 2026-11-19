@@ -180,7 +180,7 @@ struct PrompterScreen: View {
                         .padding(.vertical, 4)
                         .background(.white.opacity(0.15), in: Capsule())
                 }
-                .disabled(model.phase != .idle || model.busy != nil)
+                .disabled(model.phase != .idle)
                 .accessibilityLabel(model.text.speechLanguage(model.language.title))
             }
             HStack(spacing: 8) {
@@ -493,13 +493,13 @@ struct SavedToast: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 10) {
-                Image(systemName: saved.sidecarSaved ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(saved.sidecarSaved ? .green : .yellow)
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(text.savedAs(saved))
                         .font(.subheadline.weight(.semibold))
-                    Text(saved.sidecarSaved ? text.tapToOpenFolder : text.logNotWritten)
+                    Text(text.tapToOpenFolder)
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.75))
                 }
